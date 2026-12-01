@@ -98,3 +98,16 @@ export function elapsedDays(ym: string, todayYmd: string): number {
   const { year, month } = parseYmd(`${ym}-01`);
   return lastDayOfMonth(year, month);
 }
+
+/** 요일 이름 (0 = 일요일) */
+const WEEKDAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'] as const;
+
+/**
+ * 날짜 메모 머리줄용 표기. 예) "2026-05-01" → "2026.05.01 금요일"
+ * @param date YYYY-MM-DD
+ */
+export function formatDayHeader(date: string): string {
+  const { year, month, day } = parseYmd(date);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return `${year}.${pad2(month)}.${pad2(day)} ${WEEKDAY_NAMES[weekday]}요일`;
+}

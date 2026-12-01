@@ -17,8 +17,11 @@ export const BACKUP_TABLES = [
   'app_settings',
   'day_marks',
   'day_colors',
+  'day_memos',
+  'day_holidays',
   'budget_items',
   'sms_imports',
+  'todos',
 ] as const;
 
 /** 이 앱 백업으로 보려면 꼭 있어야 하는 표 */

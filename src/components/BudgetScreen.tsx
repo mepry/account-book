@@ -1,11 +1,11 @@
 /**
- * 예산 탭: 한 달의 할부금 / 고정지출 / 예산을 위에서 아래로 보여준다.
+ * 계획 탭 > 예산: 한 달의 할부금 / 고정지출 / 예산을 위에서 아래로 보여준다.
  * - 할부금: 지출에 입력한 할부의 이번 달 분할 건 (자동 연동). 막대는 회차 진행률.
  * - 고정지출·예산: 카테고리별 계획 금액. 막대는 그 달 실제 사용액 / 계획 금액.
  * 머리 줄을 누르면 아래로 펼쳐진다. 고정지출·예산은 지난 달 설정을 가져올 수 있다.
  * 고정지출·예산 항목을 누르면 수정, 길게 누르면 그 항목 사용액에 들어간 지출 목록.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   copyBudgetItems,
@@ -26,29 +26,17 @@ import {
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useDb } from '../hooks/useDb';
 import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
-import { today as todayFn } from '../lib/date';
 import { log } from '../lib/logger';
 import { formatWon } from '../lib/money';
 import { type Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
 import { BudgetItemModal, KIND_LABELS, type BudgetEditTarget } from './BudgetItemModal';
-import { TabScreen, TodayButton, TopBar } from './TopBar';
+import { ymLabel } from './MonthNav';
 import { TransactionForm, type FormTarget } from './TransactionForm';
 import { TransactionListSheet } from './TransactionListSheet';
 
 type SectionKey = 'installment' | BudgetKind;
 
-/**
- * YYYY-MM에 개월 수를 더한다.
- */
-function shiftYm(ym: string, delta: number): string {
-  const [y, m] = ym.split('-').map((s) => parseInt(s, 10));
-  const total = y * 12 + (m - 1) + delta;
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
-}
-
-/** 'YYYY-MM' → 'YYYY년 M월' */
-const ymLabel = (ym: string): string => `${ym.slice(0, 4)}년 ${parseInt(ym.slice(5), 10)}월`;
 
 /**
  * 가로 막대. ratio가 1을 넘으면 꽉 채우고 경고색.
@@ -72,15 +60,15 @@ function Bar({ ratio, color }: { ratio: number; color?: string }) {
 }
 
 /**
- * 예산 탭 화면.
+ * 예산 화면 본문 (상단바는 계획 탭이 그린다).
+ * @param ym 보고 있는 달 YYYY-MM
+ * @param header 스크롤 맨 위에 놓을 것 (계획 탭 세그먼트·달 이동)
  */
-export function BudgetScreen() {
+export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const db = useDb();
   const version = useDataVersion();
-  const today = todayFn();
-  const [ym, setYm] = useState(today.slice(0, 7));
   const [data, setData] = useState<{ ym: string; installments: InstallmentItem[]; items: BudgetItem[]; income: number }>({
     ym,
     installments: [],
@@ -223,20 +211,9 @@ export function BudgetScreen() {
   };
 
   return (
-    <TabScreen>
-      <TopBar title="예산" titleAccessory={<TodayButton onPress={() => setYm(today.slice(0, 7))} />} />
+    <>
       <ScrollView style={{ backgroundColor: theme.colors.bg }} contentContainerStyle={styles.content}>
-        <View style={styles.controls}>
-          <Pressable style={[styles.pill, styles.arrow]} onPress={() => setYm(shiftYm(ym, -1))} accessibilityLabel="이전 달">
-            <Text style={styles.pillText}>←</Text>
-          </Pressable>
-          <View style={[styles.pill, { flex: 3 }]}>
-            <Text style={styles.pillText}>{ymLabel(ym)}</Text>
-          </View>
-          <Pressable style={[styles.pill, styles.arrow]} onPress={() => setYm(shiftYm(ym, 1))} accessibilityLabel="다음 달">
-            <Text style={styles.pillText}>→</Text>
-          </Pressable>
-        </View>
+        {header}
 
         <View style={styles.summary}>
           <View style={styles.headerRow}>
@@ -314,17 +291,13 @@ export function BudgetScreen() {
         onLongPressItem={(it) => confirmDelete(it.edit_id, it.installment_seq !== null)}
       />
       <TransactionForm type="expense" target={form} onClose={() => setForm(null)} />
-    </TabScreen>
+    </>
   );
 }
 
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     content: { paddingBottom: 24 },
-    controls: { flexDirection: 'row', gap: 6, padding: 6, paddingTop: 14 },
-    pill: { flex: 1, backgroundColor: t.colors.surface, borderRadius: t.radius, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
-    arrow: { flex: 1 },
-    pillText: { fontSize: 17, color: t.colors.text },
     summary: { marginHorizontal: 6, marginTop: 6, padding: 14, borderRadius: t.radius, borderWidth: 1, borderColor: t.colors.border, gap: 6 },
     summaryLabel: { fontSize: 15, color: t.colors.subText },
     summaryAmount: { fontSize: 20, fontWeight: '700', color: t.colors.text },

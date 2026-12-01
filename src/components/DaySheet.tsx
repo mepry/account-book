@@ -1,11 +1,17 @@
 /**
  * 날짜를 탭하면 아래에서 올라오는 그날 내역 목록. 항목을 탭하면 수정 폼, 길게 누르면 삭제 확인.
- * 제목 옆 이모지 버튼으로 그 날짜에 이모지(최대 3개)를, 색 버튼으로 달력 칸 배경색을 정한다 (지출·수입 달력 공용).
+ * 제목 옆 이모지 버튼으로 그 날짜에 이모지(최대 3개)를, 색 버튼으로 달력 칸 배경색을,
+ * 메모 아이콘 버튼으로 날짜 메모와 휴일 이름을 고친다 (지출·수입 달력 공용).
+ * 메모가 있으면 날짜 아래에 늘 보여준다 (보기 전용, 고칠 때만 메모 버튼).
+ * 날짜 아래에는 그날 체크한 TODO를 체크한 순서로 보여준다 (보기 전용, 3개 넘으면 스크롤).
  */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { FlatList, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LedgerItem, TxType } from '../db/queries';
+import type { Todo } from '../db/todos';
+import { formatDayHeader } from '../lib/date';
 import { addMarks, joinMarks, MAX_MARKS, parseMarks, toggleMark } from '../lib/dayMarks';
 import { formatWon } from '../lib/money';
 import { DAY_COLOR_KEYS, DAY_COLORS, dayColorValue, type Theme } from '../theme';
@@ -32,13 +38,43 @@ interface Props {
   color?: string;
   /** 배경색 변경 (null = 지우기) */
   onChangeColor: (color: string | null) => void;
+  /** 이 날짜 메모 */
+  memo?: string;
+  /** 메모 저장 (null = 지우기). 날짜를 같이 넘겨 시트가 닫히는 중에도 맞는 날짜에 저장한다. */
+  onChangeMemo: (date: string, memo: string | null) => void;
+  /** 이 날짜 휴일 이름 (직접 지정 우선, 없으면 자동 공휴일) */
+  holiday?: string;
+  /** 자동 공휴일 이름 (직접 지정을 풀면 돌아갈 이름) */
+  autoHoliday?: string;
+  /** 직접 지정 휴일 저장 (null = 직접 지정 해제) */
+  onChangeHoliday: (date: string, name: string | null) => void;
+  /** 이 날짜에 체크한 TODO */
+  todos: Todo[];
 }
 
 /** 자주 쓰는 이모지: 티켓, 팝콘, 밥, 술, 병원, 뮤지컬, 선물, 커피, 쇼핑백 */
 const PRESET_EMOJIS = ['🎫', '🍿', '🍚', '🍺', '🏥', '🎭', '🎁', '☕', '🛍️'];
 
+type PaletteKind = 'emoji' | 'color' | 'memo';
+
 /** 펼친 팔레트 (날짜와 함께 들고 있어서 날짜가 바뀌면 자동으로 닫힌다) */
-type Palette = { date: string; kind: 'emoji' | 'color' } | null;
+type Palette = { date: string; kind: PaletteKind } | null;
+
+/** 메모 입력 중인 값과 열었을 때의 원래 값 (닫을 때 바뀐 것만 저장) */
+interface MemoDraft {
+  date: string;
+  memo: string;
+  holiday: string;
+  origMemo: string;
+  origHoliday: string;
+  autoHoliday: string;
+}
+
+/** TODO 한 줄 높이 — 이 높이로 최대 3줄까지 보이고 나머지는 스크롤 */
+const TODO_ROW_HEIGHT = 30;
+const TODO_MAX_ROWS = 3;
+/** 메모 보기 칸 최대 높이 (약 4줄, 넘치면 스크롤) */
+const MEMO_VIEW_MAX_HEIGHT = 84;
 
 /**
  * 키보드 높이 (안 보이면 0). Modal 안에서는 KeyboardAvoidingView가 불안정해서 직접 받는다.
@@ -73,6 +109,12 @@ export function DaySheet({
   onChangeMark,
   color,
   onChangeColor,
+  memo,
+  onChangeMemo,
+  holiday,
+  autoHoliday,
+  onChangeHoliday,
+  todos,
 }: Props) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -83,6 +125,7 @@ export function DaySheet({
   const total = items.filter((i) => !i.excluded).reduce((s, i) => s + i.amount, 0);
   const [palette, setPalette] = useState<Palette>(null);
   const [customEmoji, setCustomEmoji] = useState('');
+  const [draft, setDraft] = useState<MemoDraft | null>(null);
   const openKind = palette !== null && palette.date === date ? palette.kind : null;
   const marks = parseMarks(mark);
   const full = marks.length >= MAX_MARKS;
@@ -90,12 +133,44 @@ export function DaySheet({
   const customMarks = marks.filter((e) => !PRESET_EMOJIS.includes(e));
   const colorValue = dayColorValue(color);
 
-  /** 팔레트를 열고 닫는다 (이모지·색 중 하나만 열린다). */
-  const togglePalette = (kind: 'emoji' | 'color'): void => {
-    if (!date) return;
-    setPalette(openKind === kind ? null : { date, kind });
-    setCustomEmoji('');
+  /** 입력 중인 메모·휴일 이름을 바뀐 것만 저장하고 입력 상태를 비운다. */
+  const flushMemo = (): void => {
+    if (!draft) return;
+    if (draft.memo.trim() !== draft.origMemo.trim()) onChangeMemo(draft.date, draft.memo);
+    const name = draft.holiday.trim();
+    if (name !== draft.origHoliday) {
+      // 비우거나 자동 공휴일 이름으로 되돌리면 직접 지정을 푼다
+      onChangeHoliday(draft.date, name === '' || name === draft.autoHoliday ? null : name);
+    }
+    setDraft(null);
   };
+
+  /** 팔레트를 열고 닫는다 (이모지·색·메모 중 하나만 열린다). 메모를 닫을 때 자동 저장. */
+  const togglePalette = (kind: PaletteKind): void => {
+    if (!date) return;
+    flushMemo();
+    const opening = openKind !== kind;
+    setPalette(opening ? { date, kind } : null);
+    setCustomEmoji('');
+    if (opening && kind === 'memo') {
+      setDraft({
+        date,
+        memo: memo ?? '',
+        holiday: holiday ?? '',
+        origMemo: memo ?? '',
+        origHoliday: holiday ?? '',
+        autoHoliday: autoHoliday ?? '',
+      });
+    }
+  };
+
+  /** 시트를 닫거나 다른 화면(입력 폼)으로 넘어가기 전에 메모를 저장한다. */
+  const leave = (next: () => void): void => {
+    flushMemo();
+    setPalette(null);
+    next();
+  };
+  const memoOpen = openKind === 'memo' && draft !== null && draft.date === date;
 
   /** 이모지 목록을 저장한다. */
   const saveMarks = (list: string[]): void => onChangeMark(joinMarks(list));
@@ -115,8 +190,8 @@ export function DaySheet({
   };
 
   return (
-    <Modal visible={date !== null} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+    <Modal visible={date !== null} transparent animationType="slide" onRequestClose={() => leave(onClose)}>
+      <Pressable style={styles.backdrop} onPress={() => leave(onClose)} />
       <View
         style={[
           styles.sheet,
@@ -130,7 +205,7 @@ export function DaySheet({
         <View style={styles.handle} />
         <View style={styles.header}>
           <View style={styles.titleRow}>
-            <Text style={styles.title}>{date}</Text>
+            <Text style={[styles.title, holiday ? { color: theme.colors.sunday } : null]}>{date}</Text>
             <Pressable
               style={[styles.markButton, openKind === 'emoji' && styles.markButtonOpen]}
               hitSlop={8}
@@ -155,6 +230,19 @@ export function DaySheet({
               accessibilityLabel="날짜 색 고르기"
             >
               <View style={[styles.colorDot, colorValue ? { backgroundColor: colorValue } : styles.colorDotEmpty]} />
+            </Pressable>
+            <Pressable
+              style={[styles.markButton, memoOpen && styles.markButtonOpen]}
+              hitSlop={8}
+              onPress={() => togglePalette('memo')}
+              accessibilityLabel={memo ? '날짜 메모 고치기' : '날짜 메모 추가'}
+            >
+              {/* 메모 아이콘은 늘 같은 메모지, 색은 옆 이모지·색 버튼과 같은 회색 (메모가 있는지는 아래 메모 칸·달력 삼각형으로 보인다) */}
+              <Ionicons
+                name="document-text"
+                size={20}
+                color={theme.colors.subText}
+              />
             </Pressable>
           </View>
           <Text style={[styles.total, { color: type === 'expense' ? theme.colors.expense : theme.colors.income }]}>
@@ -233,12 +321,67 @@ export function DaySheet({
             ) : null}
           </View>
         ) : null}
+        {memoOpen && draft ? (
+          <View style={styles.palette}>
+            {/* 날짜·요일은 고정, 괄호 안은 휴일 이름 (넣으면 그날 숫자가 빨간색) */}
+            <View style={styles.memoHeader}>
+              <Text style={styles.memoHeaderText}>{formatDayHeader(draft.date)} (</Text>
+              <TextInput
+                style={[styles.holidayInput, draft.holiday.trim() ? { color: theme.colors.sunday } : null]}
+                value={draft.holiday}
+                onChangeText={(v) => setDraft({ ...draft, holiday: v })}
+                placeholder="휴일 이름"
+                placeholderTextColor={theme.colors.muted}
+                returnKeyType="done"
+                accessibilityLabel="휴일 이름"
+              />
+              <Text style={styles.memoHeaderText}>)</Text>
+            </View>
+            <TextInput
+              style={styles.memoInput}
+              value={draft.memo}
+              onChangeText={(v) => setDraft({ ...draft, memo: v })}
+              placeholder="메모를 입력하세요 (닫으면 자동 저장)"
+              placeholderTextColor={theme.colors.subText}
+              multiline
+              textAlignVertical="top"
+              accessibilityLabel="날짜 메모"
+            />
+          </View>
+        ) : null}
+        {memo && !memoOpen ? (
+          <View style={styles.memoView}>
+            <ScrollView style={{ maxHeight: MEMO_VIEW_MAX_HEIGHT }} nestedScrollEnabled persistentScrollbar>
+              <Text style={styles.memoViewText}>{memo}</Text>
+            </ScrollView>
+          </View>
+        ) : null}
+        {todos.length ? (
+          <View style={styles.todoBox}>
+            <ScrollView
+              key={date ?? ''}
+              style={{ maxHeight: TODO_ROW_HEIGHT * TODO_MAX_ROWS }}
+              nestedScrollEnabled
+              // 안드로이드: 스크롤 막대를 늘 보여서 더 있다는 걸 알 수 있게
+              persistentScrollbar
+            >
+              {todos.map((t) => (
+                <View key={t.id} style={styles.todoRow}>
+                  <Text style={styles.todoCheck}>☑</Text>
+                  <Text style={styles.todoText} numberOfLines={1}>
+                    {t.text}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
         <FlatList
           data={items}
           keyExtractor={(i) => String(i.id)}
           ListEmptyComponent={loading ? <View style={styles.emptyBox} /> : <Text style={styles.empty}>내역이 없습니다</Text>}
           renderItem={({ item }) => (
-            <Pressable style={styles.item} onPress={() => onPressItem(item)} onLongPress={() => onLongPressItem(item)}>
+            <Pressable style={styles.item} onPress={() => leave(() => onPressItem(item))} onLongPress={() => onLongPressItem(item)}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.itemTitle, item.excluded ? styles.excluded : null]} numberOfLines={1}>
                   {item.title}
@@ -282,7 +425,7 @@ export function DaySheet({
           )}
         />
         {date ? (
-          <Pressable style={styles.addButton} onPress={() => onAdd(date)}>
+          <Pressable style={styles.addButton} onPress={() => leave(() => onAdd(date))}>
             <Text style={styles.addText}>+ 이 날짜에 추가</Text>
           </Pressable>
         ) : null}
@@ -347,6 +490,43 @@ const makeStyles = (t: Theme) =>
       fontSize: 15,
       color: t.colors.text,
     },
+    // 메모 보기: 왼쪽 빨간 줄로 메모임을 표시
+    memoView: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+      paddingLeft: 10,
+      paddingVertical: 2,
+      borderLeftWidth: 3,
+      borderColor: t.colors.sunday,
+    },
+    memoViewText: { fontSize: 15, lineHeight: 21, color: t.colors.text },
+    memoHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+    memoHeaderText: { fontSize: 15, fontWeight: '600', color: t.colors.text },
+    holidayInput: {
+      minWidth: 70,
+      paddingHorizontal: 4,
+      paddingVertical: 2,
+      fontSize: 15,
+      fontWeight: '600',
+      color: t.colors.text,
+      borderBottomWidth: 1,
+      borderColor: t.colors.border,
+    },
+    memoInput: {
+      // 높이를 고정해 길게 써도 아래 TODO·내역을 밀어내지 않고 입력칸 안에서 스크롤된다
+      height: 110,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      borderRadius: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: 15,
+      color: t.colors.text,
+    },
+    todoBox: { paddingHorizontal: 16, paddingBottom: 8 },
+    todoRow: { height: TODO_ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    todoCheck: { fontSize: 18, color: t.colors.primary },
+    todoText: { flex: 1, fontSize: 15, color: t.colors.text },
     paletteButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: t.radius, backgroundColor: t.colors.surface },
     paletteButtonText: { fontSize: 14, color: t.colors.text },
     title: { fontSize: 18, fontWeight: '700', color: t.colors.text },

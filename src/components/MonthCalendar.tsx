@@ -1,5 +1,6 @@
 /**
  * 월 달력. 칸마다 날짜, 날짜 이모지, 일 합계를 보여준다.
+ * 공휴일(자동 + 직접 지정)은 일요일처럼 빨간 숫자, 메모가 있는 날은 칸 오른쪽 위에 빨간 삼각형.
  * 날짜 탭 → onPressDay, 길게 누르기 → onLongPressDay.
  */
 import { memo, useMemo } from 'react';
@@ -18,17 +19,21 @@ interface Props {
   marks: Record<string, string>;
   /** 날짜별 칸 배경색 키 (지출·수입 공용) */
   colors: Record<string, string>;
+  /** 날짜별 메모 (지출·수입 공용) — 있으면 삼각형 표시 */
+  memos: Record<string, string>;
+  /** 날짜별 휴일 이름 (자동 공휴일 + 직접 지정) */
+  holidays: Record<string, string>;
   today: string;
   selectedDate: string | null;
   onPressDay: (date: string) => void;
   onLongPressDay: (date: string) => void;
 }
 
-/** 요일별 글자색 */
-const dayColor = (t: Theme, weekday: number): string =>
-  weekday === 0 ? t.colors.sunday : weekday === 6 ? t.colors.saturday : t.colors.text;
+/** 요일별 글자색 (휴일은 일요일 색) */
+const dayColor = (t: Theme, weekday: number, holiday = false): string =>
+  weekday === 0 || holiday ? t.colors.sunday : weekday === 6 ? t.colors.saturday : t.colors.text;
 
-function MonthCalendarImpl({ ym, totals, marks, colors, today, selectedDate, onPressDay, onLongPressDay }: Props) {
+function MonthCalendarImpl({ ym, totals, marks, colors, memos, holidays, today, selectedDate, onPressDay, onLongPressDay }: Props) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const weeks = useMemo(() => buildWeeks(ym), [ym]);
@@ -54,7 +59,9 @@ function MonthCalendarImpl({ ym, totals, marks, colors, today, selectedDate, onP
             const mark = markList.join('');
             const bg = dayColorValue(colors[c.date]);
             const showTotal = (c.inMonth && c.date <= today) || total !== undefined;
-            const numColor = c.inMonth ? dayColor(theme, c.weekday) : theme.colors.muted;
+            const holiday = holidays[c.date];
+            const red = c.weekday === 0 || holiday !== undefined;
+            const numColor = c.inMonth ? dayColor(theme, c.weekday, holiday !== undefined) : theme.colors.muted;
             return (
               <Pressable
                 key={c.date}
@@ -68,8 +75,9 @@ function MonthCalendarImpl({ ym, totals, marks, colors, today, selectedDate, onP
                 onPress={() => onPressDay(c.date)}
                 onLongPress={() => onLongPressDay(c.date)}
                 delayLongPress={400}
-                accessibilityLabel={`${c.date}${mark ? ` ${mark}` : ''} 합계 ${total ?? 0}원`}
+                accessibilityLabel={`${c.date}${holiday ? ` ${holiday}` : ''}${mark ? ` ${mark}` : ''}${memos[c.date] ? ' 메모 있음' : ''} 합계 ${total ?? 0}원`}
               >
+                {memos[c.date] ? <View style={[styles.memoFlag, !c.inMonth && styles.markOut]} /> : null}
                 <View style={[styles.dayNumWrap, isToday && circle && styles.todayCircle]}>
                   <Text
                     style={[
@@ -93,7 +101,7 @@ function MonthCalendarImpl({ ym, totals, marks, colors, today, selectedDate, onP
                     style={[
                       styles.dayTotal,
                       !c.inMonth && { color: theme.colors.muted },
-                      c.weekday === 0 && c.inMonth && { color: theme.colors.sunday },
+                      red && c.inMonth && { color: theme.colors.sunday },
                       isToday && { color: theme.colors.today },
                     ]}
                   >
@@ -131,6 +139,8 @@ const makeStyles = (t: Theme) => {
       borderColor: t.colors.border,
       borderRadius: t.calendarGrid ? 0 : t.radius - 4,
       margin: t.calendarGrid ? 0 : 1,
+      // 둥근 칸에서 메모 삼각형이 모서리 밖으로 삐져나오지 않게
+      overflow: 'hidden',
     },
     // dayCell의 borderRightWidth가 borderWidth보다 우선하므로 오른쪽도 명시한다
     todayCell: { borderWidth: 2, borderRightWidth: 2, borderColor: t.colors.today, backgroundColor: t.colors.todayBg },
@@ -143,6 +153,18 @@ const makeStyles = (t: Theme) => {
     // 이모지가 꽉 차면(3개) 칸 폭을 넘지 않게 조금 작게
     markSmall: { fontSize: 12 },
     markOut: { opacity: 0.4 },
+    // 메모 표시: 칸 오른쪽 위 빨간 직각삼각형 (테두리 두 변으로 그린다)
+    memoFlag: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+      borderTopWidth: 10,
+      borderLeftWidth: 10,
+      borderTopColor: t.colors.sunday,
+      borderLeftColor: 'transparent',
+    },
     dayTotal: { marginTop: 2, fontSize: 11, color: t.colors.text, paddingHorizontal: 2 },
   });
 };

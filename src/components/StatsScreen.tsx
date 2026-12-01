@@ -11,6 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { BarChart } from 'react-native-gifted-charts';
+import { Segments } from './Segment';
 import {
   ALL_CATEGORIES,
   getCategories,
@@ -97,6 +98,12 @@ const pct = (part: number, whole: number): number => (whole > 0 ? Math.round((pa
 
 /** 큰 금액을 축 라벨용으로 줄인다. 예) 1250000 → 125만 */
 const shortWon = (v: number): string => (v >= 10000 ? `${formatNumber(Math.round(v / 10000))}만` : formatNumber(v));
+
+/** 지출/수입 세그먼트 */
+const TYPE_OPTIONS = [
+  { value: 'expense', label: '지출' },
+  { value: 'income', label: '수입' },
+] as const;
 
 /**
  * 통계 탭 화면.
@@ -369,11 +376,7 @@ export function StatsScreen() {
         // 내역 이름을 길게 눌러 보는 동안은 스크롤을 막아 말풍선이 닫히지 않게 한다
         scrollEnabled={!scrollLocked}
       >
-        <View style={styles.segments}>
-          {(['expense', 'income'] as const).map((t) => (
-            <Segment key={t} active={type === t} text={t === 'expense' ? '지출' : '수입'} onPress={() => changeType(t)} />
-          ))}
-        </View>
+        <Segments options={TYPE_OPTIONS} value={type} onChange={changeType} />
 
         {/* 필터: 걸면 아래 통계 전체(차트·월별·내역 목록·상세)를 다시 계산한다 */}
         <View style={styles.filters}>
@@ -465,13 +468,19 @@ export function StatsScreen() {
 
         {/* 월별 막대 차트 */}
         <Text style={styles.section}>월별 (최근 12개월)</Text>
-        <View style={{ paddingLeft: 8 }}>
+        <View
+          style={{ paddingLeft: 8 }}
+          // 캡션은 손가락을 뗄 때 닫는다. 막대의 onPressOut은 손가락이 막대 밖으로 나가기만 해도 불려서 쓰지 않는다.
+          onTouchEnd={endBarPeek}
+          onTouchCancel={endBarPeek}
+        >
           <BarChart
             stackData={stackData}
+            // 차트 안쪽 가로 스크롤이 손가락 움직임을 가져가면 터치가 취소되어 캡션이 닫히므로 끈다 (12개월이 한 화면에 들어감)
+            disableScroll
             // 막대를 누르면 그 달 카테고리별 레이어, 길게 누르면 순위별 금액 캡션 (손을 떼면 닫힘)
             onPress={(_item: unknown, index: number) => setBarYm(months12[index])}
             onLongPress={(_item: unknown, index: number) => startBarPeek(index)}
-            onPressOut={endBarPeek}
             width={width - 90}
             height={180}
             barWidth={Math.max(10, (width - 120) / 12 - 8)}
@@ -617,15 +626,6 @@ export function StatsScreen() {
   );
 }
 
-function Segment({ active, text, onPress }: { active: boolean; text: string; onPress: () => void }) {
-  const styles = useStyles(makeStyles);
-  return (
-    <Pressable style={[styles.segment, active && styles.segmentActive]} onPress={onPress}>
-      <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{text}</Text>
-    </Pressable>
-  );
-}
-
 /** 상단 필터 칩 */
 function FilterChip({
   text,
@@ -707,11 +707,6 @@ function HeaderButton({
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
     // 상단바 바로 아래가 답답해 보이지 않게 위쪽 여백을 넉넉히 둔다
-    segments: { flexDirection: 'row', padding: 6, paddingTop: 14, gap: 6 },
-    segment: { flex: 1, paddingVertical: 10, borderRadius: t.radius, backgroundColor: t.colors.surface, alignItems: 'center' },
-    segmentActive: { backgroundColor: t.colors.primary },
-    segmentText: { fontSize: 15, color: t.colors.text },
-    segmentTextActive: { color: t.colors.onPrimary, fontWeight: '700' },
     filters: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, paddingBottom: 6 },
     filterChip: {
       flex: 1,

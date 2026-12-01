@@ -8,21 +8,27 @@ import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text
 import {
   getDailyTotals,
   getDayColors,
+  getDayHolidays,
   getDayItems,
   getDayMarks,
+  getDayMemos,
   getMonthInstallments,
   setDayColor,
+  setDayHoliday,
   setDayMark,
+  setDayMemo,
   setTransactionExcluded,
   type InstallmentItem,
   type LedgerItem,
   type TxType,
 } from '../db/queries';
+import { getTodosDoneOn, type Todo } from '../db/todos';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useDb } from '../hooks/useDb';
 import { calendarRange } from '../lib/calendar';
 import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
 import { elapsedDays, nowTime, today as todayFn } from '../lib/date';
+import { getHolidays } from '../lib/holidays';
 import { log } from '../lib/logger';
 import { formatNumber } from '../lib/money';
 import { type Theme } from '../theme';
@@ -65,6 +71,12 @@ interface MonthView {
   marks: Record<string, string>;
   /** 날짜별 칸 배경색 키 */
   colors: Record<string, string>;
+  /** 날짜별 메모 */
+  memos: Record<string, string>;
+  /** 자동 공휴일 이름 */
+  autoHolidays: Record<string, string>;
+  /** 휴일 이름 (자동 공휴일 위에 직접 지정을 덮어쓴 것) */
+  holidays: Record<string, string>;
   /** 이번 달 할부 분할 건 (달력 칸 대신 달력 아래에 따로 보여준다) */
   installments: InstallmentItem[];
 }
@@ -81,10 +93,21 @@ export function LedgerScreen({ type }: { type: TxType }) {
   const today = todayFn();
   const [ym, setYm] = useState(today.slice(0, 7));
   const [includeExcluded, setIncludeExcluded] = useState(false);
-  const [view, setView] = useState<MonthView>({ ym, totals: {}, monthSum: 0, otherTotal: 0, marks: {}, colors: {}, installments: [] });
+  const [view, setView] = useState<MonthView>({
+    ym,
+    totals: {},
+    monthSum: 0,
+    otherTotal: 0,
+    marks: {},
+    colors: {},
+    memos: {},
+    autoHolidays: {},
+    holidays: {},
+    installments: [],
+  });
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   // 내역은 어느 날짜의 것인지 같이 들고 있어야, 다른 날짜를 눌렀을 때 이전 날짜 내역이 잠깐 보이지 않는다
-  const [sheetData, setSheetData] = useState<{ date: string; items: LedgerItem[] } | null>(null);
+  const [sheetData, setSheetData] = useState<{ date: string; items: LedgerItem[]; todos: Todo[] } | null>(null);
   const [form, setForm] = useState<FormTarget | null>(null);
   const [showAverage, setShowAverage] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -103,10 +126,24 @@ export function LedgerScreen({ type }: { type: TxType }) {
       getDayMarks(db, range.from, range.to),
       getDayColors(db, range.from, range.to),
       getMonthInstallments(db, type, ym, true),
+      getDayMemos(db, range.from, range.to),
+      getDayHolidays(db, range.from, range.to),
     ])
-      .then(([cells, mine, theirs, marks, colors, installments]) => {
+      .then(([cells, mine, theirs, marks, colors, installments, memos, custom]) => {
         if (!alive) return;
-        setView({ ym, totals: cells, monthSum: sum(mine), otherTotal: sum(theirs), marks, colors, installments });
+        const autoHolidays = getHolidays(range.from, range.to);
+        setView({
+          ym,
+          totals: cells,
+          monthSum: sum(mine),
+          otherTotal: sum(theirs),
+          marks,
+          colors,
+          memos,
+          autoHolidays,
+          holidays: { ...autoHolidays, ...custom },
+          installments,
+        });
       })
       .catch((e) => log.error('월 합계 조회 실패', e));
     return () => {
@@ -117,8 +154,8 @@ export function LedgerScreen({ type }: { type: TxType }) {
   useEffect(() => {
     if (!sheetDate) return;
     let alive = true;
-    getDayItems(db, type, sheetDate, { skipInstallmentParts: true })
-      .then((items) => alive && setSheetData({ date: sheetDate, items }))
+    Promise.all([getDayItems(db, type, sheetDate, { skipInstallmentParts: true }), getTodosDoneOn(db, sheetDate)])
+      .then(([items, todos]) => alive && setSheetData({ date: sheetDate, items, todos }))
       .catch((e) => log.error('일별 내역 조회 실패', e));
     return () => {
       alive = false;
@@ -192,7 +229,21 @@ export function LedgerScreen({ type }: { type: TxType }) {
       .catch((e) => log.error('날짜 색 저장 실패', e));
   };
 
-  const { totals, monthSum, otherTotal, marks, colors, installments } = view;
+  /** 날짜 메모를 저장한다. 지출·수입 탭 모두 같이 바뀐다. */
+  const changeMemo = (date: string, memo: string | null): void => {
+    setDayMemo(db, date, memo)
+      .then(bumpDataVersion)
+      .catch((e) => log.error('날짜 메모 저장 실패', e));
+  };
+
+  /** 직접 지정 휴일을 저장한다 (null = 해제). */
+  const changeHoliday = (date: string, name: string | null): void => {
+    setDayHoliday(db, date, name)
+      .then(bumpDataVersion)
+      .catch((e) => log.error('휴일 저장 실패', e));
+  };
+
+  const { totals, monthSum, otherTotal, marks, colors, memos, autoHolidays, holidays, installments } = view;
   // 이번 달 합계에는 할부금도 포함한다 (달력 칸에서만 뺐음). 제외 항목은 토글을 켰을 때만 더한다.
   const installmentTotal = installments.reduce((s, i) => s + (i.excluded && !includeExcluded ? 0 : i.amount), 0);
   const monthTotal = monthSum + installmentTotal;
@@ -278,6 +329,8 @@ export function LedgerScreen({ type }: { type: TxType }) {
             totals={totals}
             marks={marks}
             colors={colors}
+            memos={memos}
+            holidays={holidays}
             today={today}
             selectedDate={sheetDate}
             onPressDay={onPressDay}
@@ -307,6 +360,12 @@ export function LedgerScreen({ type }: { type: TxType }) {
         onChangeMark={changeMark}
         color={sheetDate ? colors[sheetDate] : undefined}
         onChangeColor={changeColor}
+        memo={sheetDate ? memos[sheetDate] : undefined}
+        onChangeMemo={changeMemo}
+        holiday={sheetDate ? holidays[sheetDate] : undefined}
+        autoHoliday={sheetDate ? autoHolidays[sheetDate] : undefined}
+        onChangeHoliday={changeHoliday}
+        todos={sheetData && sheetData.date === sheetDate ? sheetData.todos : []}
       />
       <DatePickerModal
         visible={jumpOpen}

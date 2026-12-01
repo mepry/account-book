@@ -89,6 +89,30 @@ CREATE TABLE IF NOT EXISTS day_colors (
   color TEXT NOT NULL
 );
 
+-- 날짜별 메모 (지출·수입 달력 공용)
+CREATE TABLE IF NOT EXISTS day_memos (
+  date TEXT PRIMARY KEY,
+  memo TEXT NOT NULL
+);
+
+-- 사용자가 직접 지정한 휴일 이름 (자동 공휴일 이름보다 우선)
+CREATE TABLE IF NOT EXISTS day_holidays (
+  date TEXT PRIMARY KEY,
+  name TEXT NOT NULL
+);
+
+-- 할 일. done_date = 체크한 날 (NULL = 아직 안 함)
+CREATE TABLE IF NOT EXISTS todos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  done_date TEXT,
+  done_at INTEGER,
+  ym TEXT,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_todos_done ON todos(done_date);
+
 -- 월별 고정지출·예산 (카테고리별 계획 금액). 한 달에 한 카테고리는 한 번만
 CREATE TABLE IF NOT EXISTS budget_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -145,12 +169,29 @@ const DEFAULT_CATEGORIES: Record<'expense' | 'income', [string, string[]][]> = {
 export async function initSchema(db: SqlDb): Promise<void> {
   await db.exec('PRAGMA foreign_keys = ON;');
   await db.exec(SCHEMA_SQL);
+  await ensureColumn(db, 'todos', 'done_at', 'INTEGER');
+  // 할 일은 달별 (ym 열이 없던 때 만든 할 일은 추가한 달로)
+  await ensureColumn(db, 'todos', 'ym', 'TEXT');
+  await db.exec(`UPDATE todos SET ym = substr(created_at, 1, 7) WHERE ym IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_todos_ym ON todos(ym);`);
   const row = await db.first<{ n: number }>('SELECT COUNT(*) AS n FROM categories');
   if (!row || row.n === 0) await seedDefaultCategories(db);
   const bt = await db.first<{ n: number }>('SELECT COUNT(*) AS n FROM benefit_types');
   if (!bt || bt.n === 0) await seedDefaultBenefitTypes(db);
   const version = (await db.first<{ user_version: number }>('PRAGMA user_version'))?.user_version ?? 0;
   if (version < SCHEMA_VERSION) await db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+}
+
+/**
+ * 예전에 만든 표에 없는 열을 더한다 (CREATE TABLE IF NOT EXISTS는 기존 표를 바꾸지 않으므로).
+ * @param db 대상 DB
+ * @param table 표 이름 (코드 상수만)
+ * @param column 열 이름 (코드 상수만)
+ * @param type 열 타입
+ */
+async function ensureColumn(db: SqlDb, table: string, column: string, type: string): Promise<void> {
+  const cols = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!cols.some((c) => c.name === column)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type};`);
 }
 
 /**

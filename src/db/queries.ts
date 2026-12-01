@@ -760,6 +760,74 @@ export async function setDayColor(db: SqlDb, date: string, color: string | null)
   );
 }
 
+// ---------------- 날짜 메모·직접 지정 휴일 ----------------
+
+/**
+ * 한 달(앞뒤 달 일부 포함 가능)의 날짜별 메모. 지출·수입 공용.
+ * @param db DB
+ * @param from 시작 YYYY-MM-DD
+ * @param to 끝 YYYY-MM-DD
+ * @returns { 'YYYY-MM-DD': '메모' }
+ */
+export async function getDayMemos(db: SqlDb, from: string, to: string): Promise<Record<string, string>> {
+  const rows = await db.all<{ date: string; memo: string }>(
+    'SELECT date, memo FROM day_memos WHERE date BETWEEN ? AND ?',
+    [from, to],
+  );
+  return Object.fromEntries(rows.map((r) => [r.date, r.memo]));
+}
+
+/**
+ * 날짜 메모를 정한다. 공백뿐이면 지운다.
+ * @param db DB
+ * @param date YYYY-MM-DD
+ * @param memo 메모 (null/빈 값 = 지우기)
+ */
+export async function setDayMemo(db: SqlDb, date: string, memo: string | null): Promise<void> {
+  const value = memo?.trim();
+  if (!value) {
+    await db.run('DELETE FROM day_memos WHERE date = ?', [date]);
+    return;
+  }
+  await db.run('INSERT INTO day_memos (date, memo) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET memo = excluded.memo', [
+    date,
+    value,
+  ]);
+}
+
+/**
+ * 기간 안의 직접 지정 휴일.
+ * @param db DB
+ * @param from 시작 YYYY-MM-DD
+ * @param to 끝 YYYY-MM-DD
+ * @returns { 'YYYY-MM-DD': '휴일 이름' }
+ */
+export async function getDayHolidays(db: SqlDb, from: string, to: string): Promise<Record<string, string>> {
+  const rows = await db.all<{ date: string; name: string }>(
+    'SELECT date, name FROM day_holidays WHERE date BETWEEN ? AND ?',
+    [from, to],
+  );
+  return Object.fromEntries(rows.map((r) => [r.date, r.name]));
+}
+
+/**
+ * 휴일 이름을 직접 정한다. 빈 값이면 직접 지정을 풀어 자동 공휴일(있으면)로 돌아간다.
+ * @param db DB
+ * @param date YYYY-MM-DD
+ * @param name 휴일 이름 (null/빈 값 = 해제)
+ */
+export async function setDayHoliday(db: SqlDb, date: string, name: string | null): Promise<void> {
+  const value = name?.trim();
+  if (!value) {
+    await db.run('DELETE FROM day_holidays WHERE date = ?', [date]);
+    return;
+  }
+  await db.run('INSERT INTO day_holidays (date, name) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET name = excluded.name', [
+    date,
+    value,
+  ]);
+}
+
 // ---------------- 검색 ----------------
 
 /** 검색 결과 한 줄 (할부는 총액 행 하나로 나온다) */
