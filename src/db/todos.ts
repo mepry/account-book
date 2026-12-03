@@ -92,3 +92,36 @@ export async function deleteTodo(db: SqlDb, id: number): Promise<void> {
 export async function getTodosDoneOn(db: SqlDb, date: string): Promise<Todo[]> {
   return db.all<Todo>(`SELECT ${COLUMNS} FROM todos WHERE done_date = ? ORDER BY done_at, id`, [date]);
 }
+
+/**
+ * 할 일 내용 검색 (전체 기간, 영문 대소문자 무시). 최근 달부터, 같은 달 안에서는 최근 체크 순 → 안 한 일.
+ * @param db DB
+ * @param query 검색어 (공백뿐이면 빈 목록)
+ * @param limit 최대 개수
+ */
+export async function searchTodos(db: SqlDb, query: string, limit = 300): Promise<Todo[]> {
+  const q = query.trim();
+  if (!q) return [];
+  // LIKE 대신 instr: %·_ 같은 글자도 그대로 찾는다
+  return db.all<Todo>(
+    `SELECT ${COLUMNS} FROM todos WHERE instr(lower(text), lower(?)) > 0
+     ORDER BY ym DESC, done_date IS NULL, done_date DESC, done_at DESC, id DESC LIMIT ?`,
+    [q, limit],
+  );
+}
+
+/**
+ * 기간 안에 체크한 할 일 내용을 날짜별로 묶는다 (각 날짜 안은 체크한 순서). 달력 '일자' 화면용.
+ * @param db DB
+ * @param from 시작일 YYYY-MM-DD (포함)
+ * @param to 끝일 YYYY-MM-DD (포함)
+ */
+export async function getTodosDoneBetween(db: SqlDb, from: string, to: string): Promise<Record<string, string[]>> {
+  const rows = await db.all<{ done_date: string; text: string }>(
+    'SELECT done_date, text FROM todos WHERE done_date BETWEEN ? AND ? ORDER BY done_date, done_at, id',
+    [from, to],
+  );
+  const byDate: Record<string, string[]> = {};
+  for (const r of rows) (byDate[r.done_date] ??= []).push(r.text);
+  return byDate;
+}

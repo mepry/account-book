@@ -46,6 +46,7 @@ function ThemedStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: '설정' }} />
         <Stack.Screen name="search" options={{ title: '검색' }} />
+        <Stack.Screen name="todo-search" options={{ title: '할 일 검색' }} />
       </Stack>
     </>
   );

@@ -1,17 +1,20 @@
 /**
  * 날짜를 탭하면 아래에서 올라오는 그날 내역 목록. 항목을 탭하면 수정 폼, 길게 누르면 삭제 확인.
  * 제목 옆 이모지 버튼으로 그 날짜에 이모지(최대 3개)를, 색 버튼으로 달력 칸 배경색을,
- * 메모 아이콘 버튼으로 날짜 메모와 휴일 이름을 고친다 (지출·수입 달력 공용).
+ * 메모 아이콘 버튼으로 날짜 메모와 휴일 이름을 고친다 (지출·수입·일자 달력 공용).
  * 메모가 있으면 날짜 아래에 늘 보여준다 (보기 전용, 고칠 때만 메모 버튼).
  * 날짜 아래에는 그날 체크한 TODO를 체크한 순서로 보여준다 (보기 전용, 3개 넘으면 스크롤).
+ * 일자 모드에서는 거래 목록·추가 버튼 대신 TODO와 그날 지출·수입 합계 한 줄만 보여준다.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
-import { FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { LedgerItem, TxType } from '../db/queries';
+import type { LedgerItem } from '../db/queries';
 import type { Todo } from '../db/todos';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { formatDayHeader } from '../lib/date';
+import type { LedgerMode } from '../lib/ledgerMode';
 import { addMarks, joinMarks, MAX_MARKS, parseMarks, toggleMark } from '../lib/dayMarks';
 import { formatWon } from '../lib/money';
 import { DAY_COLOR_KEYS, DAY_COLORS, dayColorValue, type Theme } from '../theme';
@@ -19,7 +22,8 @@ import { useStyles, useTheme } from '../lib/theme';
 
 interface Props {
   date: string | null;
-  type: TxType;
+  /** 지출 / 수입 / 일자 */
+  mode: LedgerMode;
   items: LedgerItem[];
   /** 이 날짜 내역을 아직 불러오는 중 (이전 날짜 내역을 보여주지 않기 위함) */
   loading?: boolean;
@@ -50,6 +54,8 @@ interface Props {
   onChangeHoliday: (date: string, name: string | null) => void;
   /** 이 날짜에 체크한 TODO */
   todos: Todo[];
+  /** 일자 모드: 그날 지출·수입 합계 (제외 항목 빼고) */
+  dayTotals?: { expense: number; income: number };
 }
 
 /** 자주 쓰는 이모지: 티켓, 팝콘, 밥, 술, 병원, 뮤지컬, 선물, 커피, 쇼핑백 */
@@ -73,31 +79,17 @@ interface MemoDraft {
 /** TODO 한 줄 높이 — 이 높이로 최대 3줄까지 보이고 나머지는 스크롤 */
 const TODO_ROW_HEIGHT = 30;
 const TODO_MAX_ROWS = 3;
+/** 일자 모드는 TODO가 주인공이라 더 많이 보여준다 */
+const TODO_MAX_ROWS_DAY = 8;
 /** 메모 보기 칸 최대 높이 (약 4줄, 넘치면 스크롤) */
 const MEMO_VIEW_MAX_HEIGHT = 84;
-
-/**
- * 키보드 높이 (안 보이면 0). Modal 안에서는 KeyboardAvoidingView가 불안정해서 직접 받는다.
- */
-function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return height;
-}
 
 /**
  * 그날 내역 바텀시트.
  */
 export function DaySheet({
   date,
-  type,
+  mode,
   items,
   loading,
   onClose,
@@ -115,7 +107,9 @@ export function DaySheet({
   autoHoliday,
   onChangeHoliday,
   todos,
+  dayTotals,
 }: Props) {
+  const isDay = mode === 'day';
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   // 하단 내비게이션 바(홈 버튼)만큼 시트 아래 여백을 더 둔다
@@ -245,9 +239,11 @@ export function DaySheet({
               />
             </Pressable>
           </View>
-          <Text style={[styles.total, { color: type === 'expense' ? theme.colors.expense : theme.colors.income }]}>
-            {loading ? '' : formatWon(total)}
-          </Text>
+          {isDay ? null : (
+            <Text style={[styles.total, { color: mode === 'expense' ? theme.colors.expense : theme.colors.income }]}>
+              {loading ? '' : formatWon(total)}
+            </Text>
+          )}
         </View>
         {openKind === 'emoji' ? (
           <View style={styles.palette}>
@@ -360,7 +356,7 @@ export function DaySheet({
           <View style={styles.todoBox}>
             <ScrollView
               key={date ?? ''}
-              style={{ maxHeight: TODO_ROW_HEIGHT * TODO_MAX_ROWS }}
+              style={{ maxHeight: TODO_ROW_HEIGHT * (isDay ? TODO_MAX_ROWS_DAY : TODO_MAX_ROWS) }}
               nestedScrollEnabled
               // 안드로이드: 스크롤 막대를 늘 보여서 더 있다는 걸 알 수 있게
               persistentScrollbar
@@ -376,55 +372,67 @@ export function DaySheet({
             </ScrollView>
           </View>
         ) : null}
-        <FlatList
-          data={items}
-          keyExtractor={(i) => String(i.id)}
-          ListEmptyComponent={loading ? <View style={styles.emptyBox} /> : <Text style={styles.empty}>내역이 없습니다</Text>}
-          renderItem={({ item }) => (
-            <Pressable style={styles.item} onPress={() => leave(() => onPressItem(item))} onLongPress={() => onLongPressItem(item)}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.itemTitle, item.excluded ? styles.excluded : null]} numberOfLines={1}>
-                  {item.title}
-                  {item.detail ? <Text style={styles.detail}> · {item.detail}</Text> : null}
-                  {item.kind === 'installment_part' ? (
-                    <Text style={styles.badge}>
-                      {'  '}할부 {item.installment_seq}/{item.installment_months}
+        {isDay ? (
+          <>
+            {!loading && !todos.length ? <Text style={styles.empty}>완료한 할 일이 없습니다</Text> : null}
+            {dayTotals ? (
+              <Text style={styles.dayTotals}>
+                지출 <Text style={{ color: theme.colors.expense }}>{formatWon(dayTotals.expense)}</Text>
+                {'  ·  '}수입 <Text style={{ color: theme.colors.income }}>{formatWon(dayTotals.income)}</Text>
+              </Text>
+            ) : null}
+          </>
+        ) : (
+          <FlatList
+            data={items}
+            keyExtractor={(i) => String(i.id)}
+            ListEmptyComponent={loading ? <View style={styles.emptyBox} /> : <Text style={styles.empty}>내역이 없습니다</Text>}
+            renderItem={({ item }) => (
+              <Pressable style={styles.item} onPress={() => leave(() => onPressItem(item))} onLongPress={() => onLongPressItem(item)}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.itemTitle, item.excluded ? styles.excluded : null]} numberOfLines={1}>
+                    {item.title}
+                    {item.detail ? <Text style={styles.detail}> · {item.detail}</Text> : null}
+                    {item.kind === 'installment_part' ? (
+                      <Text style={styles.badge}>
+                        {'  '}할부 {item.installment_seq}/{item.installment_months}
+                      </Text>
+                    ) : null}
+                  </Text>
+                  <Text style={styles.meta} numberOfLines={1}>
+                    {[item.time, item.category, item.payment].filter(Boolean).join(' · ')}
+                  </Text>
+                  {item.tags ? (
+                    <Text style={styles.tags} numberOfLines={1}>
+                      {item.tags
+                        .split(' ')
+                        .map((t) => `#${t}`)
+                        .join(' ')}
                     </Text>
                   ) : null}
-                </Text>
-                <Text style={styles.meta} numberOfLines={1}>
-                  {[item.time, item.category, item.payment].filter(Boolean).join(' · ')}
-                </Text>
-                {item.tags ? (
-                  <Text style={styles.tags} numberOfLines={1}>
-                    {item.tags
-                      .split(' ')
-                      .map((t) => `#${t}`)
-                      .join(' ')}
-                  </Text>
-                ) : null}
-                {item.memo ? (
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {item.memo}
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={[styles.amount, item.excluded ? styles.excluded : null]}>{formatWon(item.amount)}</Text>
-              <Pressable
-                style={styles.check}
-                hitSlop={10}
-                onPress={() => onToggleExcluded(item)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: !!item.excluded }}
-                accessibilityLabel="통계 제외"
-              >
-                <Text style={[styles.checkBox, item.excluded ? styles.checkOn : null]}>{item.excluded ? '☑' : '☐'}</Text>
-                <Text style={styles.checkLabel}>제외</Text>
+                  {item.memo ? (
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {item.memo}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[styles.amount, item.excluded ? styles.excluded : null]}>{formatWon(item.amount)}</Text>
+                <Pressable
+                  style={styles.check}
+                  hitSlop={10}
+                  onPress={() => onToggleExcluded(item)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: !!item.excluded }}
+                  accessibilityLabel="통계 제외"
+                >
+                  <Text style={[styles.checkBox, item.excluded ? styles.checkOn : null]}>{item.excluded ? '☑' : '☐'}</Text>
+                  <Text style={styles.checkLabel}>제외</Text>
+                </Pressable>
               </Pressable>
-            </Pressable>
-          )}
-        />
-        {date ? (
+            )}
+          />
+        )}
+        {date && !isDay ? (
           <Pressable style={styles.addButton} onPress={() => leave(() => onAdd(date))}>
             <Text style={styles.addText}>+ 이 날짜에 추가</Text>
           </Pressable>
@@ -436,6 +444,14 @@ export function DaySheet({
 
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
+    dayTotals: {
+      fontSize: 14,
+      color: t.colors.subText,
+      textAlign: 'center',
+      paddingVertical: 14,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: t.colors.border,
+    },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
     sheet: {
       backgroundColor: t.colors.bg,

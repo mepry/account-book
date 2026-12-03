@@ -1,5 +1,6 @@
 /**
  * 월 달력. 칸마다 날짜, 날짜 이모지, 일 합계를 보여준다.
+ * todos를 넘기면 '일자' 달력: 합계 자리에 그날 체크한 할 일 1개 + 더 있으면 같은 줄에 +n (칸 크기는 그대로).
  * 공휴일(자동 + 직접 지정)은 일요일처럼 빨간 숫자, 메모가 있는 날은 칸 오른쪽 위에 빨간 삼각형.
  * 날짜 탭 → onPressDay, 길게 누르기 → onLongPressDay.
  */
@@ -23,17 +24,34 @@ interface Props {
   memos: Record<string, string>;
   /** 날짜별 휴일 이름 (자동 공휴일 + 직접 지정) */
   holidays: Record<string, string>;
+  /** 일자 모드: 날짜별 체크한 할 일 (넘기면 금액 대신 할 일을 보여준다) */
+  todos?: Record<string, string[]>;
   today: string;
   selectedDate: string | null;
   onPressDay: (date: string) => void;
   onLongPressDay: (date: string) => void;
 }
 
+/** 일자 칸에 이름을 보여주는 할 일 수 (나머지는 +n) */
+const TODO_LINES = 1;
+
 /** 요일별 글자색 (휴일은 일요일 색) */
 const dayColor = (t: Theme, weekday: number, holiday = false): string =>
   weekday === 0 || holiday ? t.colors.sunday : weekday === 6 ? t.colors.saturday : t.colors.text;
 
-function MonthCalendarImpl({ ym, totals, marks, colors, memos, holidays, today, selectedDate, onPressDay, onLongPressDay }: Props) {
+function MonthCalendarImpl({
+  ym,
+  totals,
+  marks,
+  colors,
+  memos,
+  holidays,
+  todos,
+  today,
+  selectedDate,
+  onPressDay,
+  onLongPressDay,
+}: Props) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const weeks = useMemo(() => buildWeeks(ym), [ym]);
@@ -62,6 +80,8 @@ function MonthCalendarImpl({ ym, totals, marks, colors, memos, holidays, today, 
             const holiday = holidays[c.date];
             const red = c.weekday === 0 || holiday !== undefined;
             const numColor = c.inMonth ? dayColor(theme, c.weekday, holiday !== undefined) : theme.colors.muted;
+            const dayTodos = todos?.[c.date] ?? [];
+            const summary = todos ? `할 일 ${dayTodos.length}개` : `합계 ${total ?? 0}원`;
             return (
               <Pressable
                 key={c.date}
@@ -75,7 +95,7 @@ function MonthCalendarImpl({ ym, totals, marks, colors, memos, holidays, today, 
                 onPress={() => onPressDay(c.date)}
                 onLongPress={() => onLongPressDay(c.date)}
                 delayLongPress={400}
-                accessibilityLabel={`${c.date}${holiday ? ` ${holiday}` : ''}${mark ? ` ${mark}` : ''}${memos[c.date] ? ' 메모 있음' : ''} 합계 ${total ?? 0}원`}
+                accessibilityLabel={`${c.date}${holiday ? ` ${holiday}` : ''}${mark ? ` ${mark}` : ''}${memos[c.date] ? ' 메모 있음' : ''} ${summary}`}
               >
                 {memos[c.date] ? <View style={[styles.memoFlag, !c.inMonth && styles.markOut]} /> : null}
                 <View style={[styles.dayNumWrap, isToday && circle && styles.todayCircle]}>
@@ -95,7 +115,17 @@ function MonthCalendarImpl({ ym, totals, marks, colors, memos, holidays, today, 
                 >
                   {mark}
                 </Text>
-                {showTotal ? (
+                {todos ? (
+                  // 할 일 이름은 남는 폭만큼 잘리고, +n은 같은 줄 오른쪽에 늘 보이게 한다 (합계와 같은 높이)
+                  <View style={[styles.todoRow, !c.inMonth && styles.markOut]}>
+                    {dayTodos.slice(0, TODO_LINES).map((text, i) => (
+                      <Text key={i} style={styles.todoLine} numberOfLines={1}>
+                        {text}
+                      </Text>
+                    ))}
+                    {dayTodos.length > TODO_LINES ? <Text style={styles.todoMore}>+{dayTodos.length - TODO_LINES}</Text> : null}
+                  </View>
+                ) : showTotal ? (
                   <Text
                     numberOfLines={1}
                     style={[
@@ -165,6 +195,9 @@ const makeStyles = (t: Theme) => {
       borderTopColor: t.colors.sunday,
       borderLeftColor: 'transparent',
     },
+    todoRow: { flexDirection: 'row', justifyContent: 'center', alignSelf: 'stretch', marginTop: 2, paddingHorizontal: 2 },
+    todoLine: { flexShrink: 1, fontSize: 11, color: t.colors.text },
+    todoMore: { fontSize: 11, color: t.colors.subText, fontWeight: '700', marginLeft: 1 },
     dayTotal: { marginTop: 2, fontSize: 11, color: t.colors.text, paddingHorizontal: 2 },
   });
 };

@@ -1,12 +1,15 @@
 /**
  * 계획 탭 > TODO: 달마다 할 일을 입력하고, 오른쪽 체크로 완료 표시 (체크 아래에 체크한 날).
- * 체크한 할 일은 지출·수입 달력의 그날 레이어에도 나온다. 해제하면 체크한 날이 지워진다.
+ * 체크는 바로 되고, 해제는 확인 창에서 "예"를 눌러야 한다. 해제하면 체크한 날이 지워진다.
+ * 체크한 할 일은 지출·수입 달력의 그날 레이어에도 나온다.
  * 할 일을 누르면 내용 수정, 길게 누르면 삭제 확인.
  */
-import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { addTodo, deleteTodo, getTodos, setTodoDone, updateTodoText, type Todo } from '../db/todos';
 import { useDb } from '../hooks/useDb';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import { ConfirmDialog } from './ConfirmDialog';
 import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
 import { nowTime, today as todayFn } from '../lib/date';
 import { log } from '../lib/logger';
@@ -32,6 +35,29 @@ export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
   const [input, setInput] = useState('');
   /** 내용을 고치는 중인 할 일 */
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  /** 체크 해제 확인 중인 할 일 */
+  const [unchecking, setUnchecking] = useState<Todo | null>(null);
+
+  // 키보드에 가린 수정 칸을 위로 올리기 위한 위치 정보
+  const keyboardHeight = useKeyboardHeight();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollY = useRef(0);
+  const viewportHeight = useRef(0);
+  /** 할 일 id → 스크롤 내용 안에서의 행 위치 */
+  const rowLayouts = useRef(new Map<number, { y: number; height: number }>());
+
+  const editingId = editing?.id;
+  useEffect(() => {
+    if (!keyboardHeight || editingId == null) return;
+    const row = rowLayouts.current.get(editingId);
+    if (!row) return;
+    // 키보드 위로 보이는 영역의 아래 끝 (탭바도 키보드에 덮이므로 키보드 높이를 그대로 빼면 조금 넉넉하다)
+    const visibleBottom = scrollY.current + viewportHeight.current - keyboardHeight;
+    const rowBottom = row.y + row.height;
+    if (rowBottom > visibleBottom) {
+      scrollRef.current?.scrollTo({ y: scrollY.current + rowBottom - visibleBottom + 12, animated: true });
+    }
+  }, [keyboardHeight, editingId]);
 
   useEffect(() => {
     let alive = true;
@@ -55,8 +81,17 @@ export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
     setInput('');
   };
 
-  /** 체크하면 오늘 날짜를, 해제하면 NULL을 넣는다. */
-  const toggle = (t: Todo): void => run(setTodoDone(db, t.id, t.done_date ? null : todayFn()), 'TODO 체크');
+  /** 체크는 바로 오늘 날짜로 하고, 해제는 확인 창을 띄운다. */
+  const toggle = (t: Todo): void => {
+    if (t.done_date) setUnchecking(t);
+    else run(setTodoDone(db, t.id, todayFn()), 'TODO 체크');
+  };
+
+  /** 확인 창에서 "예": 체크한 날을 지운다. */
+  const confirmUncheck = (): void => {
+    if (unchecking) run(setTodoDone(db, unchecking.id, null), 'TODO 체크 해제');
+    setUnchecking(null);
+  };
 
   /** 고친 내용을 저장한다. */
   const saveEdit = (): void => {
@@ -74,7 +109,16 @@ export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: theme.colors.bg }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollRef}
+      style={{ backgroundColor: theme.colors.bg }}
+      // 키보드가 떠 있으면 그만큼 아래 여백을 늘려 맨 아래 할 일도 키보드 위로 올릴 수 있게 한다
+      contentContainerStyle={[styles.content, { paddingBottom: 24 + keyboardHeight }]}
+      keyboardShouldPersistTaps="handled"
+      onLayout={(e) => (viewportHeight.current = e.nativeEvent.layout.height)}
+      onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+      scrollEventThrottle={32}
+    >
       {header}
       <View style={styles.inputRow}>
         <TextInput
@@ -100,7 +144,11 @@ export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
         const done = !!t.done_date;
         const isEditing = editing?.id === t.id;
         return (
-          <View key={t.id} style={styles.row}>
+          <View
+            key={t.id}
+            style={styles.row}
+            onLayout={(e) => rowLayouts.current.set(t.id, { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}
+          >
             {isEditing ? (
               <TextInput
                 style={[styles.input, styles.editInput]}
@@ -135,7 +183,12 @@ export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
           </View>
         );
       })}
-      {todos.length ? <Text style={styles.hint}>누르면 수정, 길게 누르면 삭제. 체크한 할 일은 달력의 그날 레이어에도 나와요.</Text> : null}
+      <ConfirmDialog
+        visible={!!unchecking}
+        message="체크 해제하시겠습니까?"
+        onConfirm={confirmUncheck}
+        onCancel={() => setUnchecking(null)}
+      />
     </ScrollView>
   );
 }
@@ -174,5 +227,4 @@ const makeStyles = (t: Theme) =>
     checkBox: { fontSize: 24, color: t.colors.muted },
     checkOn: { color: t.colors.primary },
     checkDate: { fontSize: 11, color: t.colors.subText },
-    hint: { fontSize: 12, color: t.colors.subText, padding: 14 },
   });

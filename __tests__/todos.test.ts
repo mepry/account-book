@@ -4,7 +4,7 @@
 import type { SqlDb } from '../src/db/adapter';
 import { getDayHolidays, getDayMemos, setDayHoliday, setDayMemo } from '../src/db/queries';
 import { initSchema } from '../src/db/schema';
-import { addTodo, deleteTodo, getTodos, getTodosDoneOn, setTodoDone, updateTodoText } from '../src/db/todos';
+import { addTodo, deleteTodo, getTodos, getTodosDoneBetween, getTodosDoneOn, searchTodos, setTodoDone, updateTodoText } from '../src/db/todos';
 import { openMemoryTarget } from './testDb';
 
 let db: SqlDb;
@@ -54,6 +54,40 @@ test('그날 체크한 할 일은 누른 순서대로', async () => {
   // 해제하면 체크 시각도 지워진다
   await setTodoDone(db, a, null);
   expect((await getTodos(db, '2026-12')).find((t) => t.id === a)).toMatchObject({ done_date: null, done_at: null });
+});
+
+test('기간 안에 체크한 할 일을 날짜별로 (체크한 순서, 범위 밖·미완료 제외)', async () => {
+  const a = (await addTodo(db, '병원', '2026-12-01 09:00'))!;
+  const b = (await addTodo(db, '장보기', '2026-12-01 09:01'))!;
+  const c = (await addTodo(db, '세탁', '2026-12-01 09:02'))!;
+  const d = (await addTodo(db, '다음 달', '2026-12-01 09:03'))!;
+  await addTodo(db, '안 한 일', '2026-12-01 09:04');
+  await setTodoDone(db, b, '2026-12-03', 1000);
+  await setTodoDone(db, a, '2026-12-03', 2000);
+  await setTodoDone(db, c, '2026-12-05', 3000);
+  await setTodoDone(db, d, '2027-01-02', 4000);
+  expect(await getTodosDoneBetween(db, '2026-11-29', '2027-01-01')).toEqual({
+    '2026-12-03': ['장보기', '병원'],
+    '2026-12-05': ['세탁'],
+  });
+});
+
+test('할 일 검색: 전체 기간, 대소문자 무시, 최근 달부터, 빈 검색어는 결과 없음', async () => {
+  const a = (await addTodo(db, '병원 예약', '2026-11-01 09:00', '2026-11'))!;
+  await addTodo(db, '치과 병원', '2026-12-01 09:00', '2026-12');
+  const c = (await addTodo(db, '병원비 정산', '2026-12-01 09:01', '2026-12'))!;
+  await addTodo(db, 'Gym 등록', '2026-12-01 09:02', '2026-12');
+  await addTodo(db, '100% 완료', '2026-12-01 09:03', '2026-12');
+  await setTodoDone(db, a, '2026-11-05');
+  await setTodoDone(db, c, '2026-12-02');
+  expect((await searchTodos(db, ' 병원 ')).map((t) => [t.text, t.done_date])).toEqual([
+    ['병원비 정산', '2026-12-02'],
+    ['치과 병원', null],
+    ['병원 예약', '2026-11-05'],
+  ]);
+  expect((await searchTodos(db, 'gym')).map((t) => t.text)).toEqual(['Gym 등록']);
+  expect((await searchTodos(db, '%')).map((t) => t.text)).toEqual(['100% 완료']);
+  expect(await searchTodos(db, '  ')).toEqual([]);
 });
 
 test('할 일은 달별로 나뉜다', async () => {
