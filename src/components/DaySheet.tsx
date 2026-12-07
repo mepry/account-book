@@ -16,8 +16,10 @@ import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { formatDayHeader } from '../lib/date';
 import type { LedgerMode } from '../lib/ledgerMode';
 import { addMarks, joinMarks, MAX_MARKS, parseMarks, toggleMark } from '../lib/dayMarks';
+import { joinColors, MAX_COLORS, parseColors, toggleColor } from '../lib/dayColors';
 import { formatWon } from '../lib/money';
-import { DAY_COLOR_KEYS, DAY_COLORS, dayColorValue, type Theme } from '../theme';
+import { DAY_COLOR_KEYS, DAY_COLORS, type Theme } from '../theme';
+import { DayColorFill } from './DayColorFill';
 import { useStyles, useTheme } from '../lib/theme';
 
 interface Props {
@@ -125,7 +127,8 @@ export function DaySheet({
   const full = marks.length >= MAX_MARKS;
   // 프리셋에 없는 선택 이모지 (직접 입력한 것) — 팔레트에서 해제할 수 있게 따로 보여준다
   const customMarks = marks.filter((e) => !PRESET_EMOJIS.includes(e));
-  const colorValue = dayColorValue(color);
+  const colorList = parseColors(color);
+  const colorsFull = colorList.length >= MAX_COLORS;
 
   /** 입력 중인 메모·휴일 이름을 바뀐 것만 저장하고 입력 상태를 비운다. */
   const flushMemo = (): void => {
@@ -177,11 +180,8 @@ export function DaySheet({
     setCustomEmoji('');
   };
 
-  /** 색을 고르고 팔레트를 닫는다. */
-  const pickColor = (key: string | null): void => {
-    onChangeColor(key);
-    setPalette(null);
-  };
+  /** 색을 넣거나 뺀다 (최대 4개, 고른 순서대로 칠한다). 여러 개 고를 수 있게 팔레트는 열어 둔다. */
+  const pickColor = (key: string): void => onChangeColor(joinColors(toggleColor(colorList, key)));
 
   return (
     <Modal visible={date !== null} transparent animationType="slide" onRequestClose={() => leave(onClose)}>
@@ -223,7 +223,9 @@ export function DaySheet({
               onPress={() => togglePalette('color')}
               accessibilityLabel="날짜 색 고르기"
             >
-              <View style={[styles.colorDot, colorValue ? { backgroundColor: colorValue } : styles.colorDotEmpty]} />
+              <View style={[styles.colorDot, colorList.length ? styles.colorDotFilled : styles.colorDotEmpty]}>
+                <DayColorFill value={color} />
+              </View>
             </Pressable>
             <Pressable
               style={[styles.markButton, memoOpen && styles.markButtonOpen]}
@@ -299,19 +301,26 @@ export function DaySheet({
         ) : null}
         {openKind === 'color' ? (
           <View style={[styles.palette, styles.colorRow]}>
-            {DAY_COLOR_KEYS.map((key) => (
-              <Pressable
-                key={key}
-                style={[styles.colorCell, color === key && styles.colorCellOn]}
-                onPress={() => pickColor(key)}
-                accessibilityLabel={`색 ${key}`}
-                accessibilityState={{ selected: color === key }}
-              >
-                <View style={[styles.colorSwatch, { backgroundColor: DAY_COLORS[key] }]} />
-              </Pressable>
-            ))}
-            {color ? (
-              <Pressable style={styles.paletteButton} onPress={() => pickColor(null)}>
+            {DAY_COLOR_KEYS.map((key) => {
+              const order = colorList.indexOf(key);
+              const on = order >= 0;
+              return (
+                <Pressable
+                  key={key}
+                  style={[styles.colorCell, on && styles.colorCellOn, !on && colorsFull && styles.emojiCellDim]}
+                  onPress={() => pickColor(key)}
+                  accessibilityLabel={`색 ${key}${on ? ` ${order + 1}번째` : ''}`}
+                  accessibilityState={{ selected: on }}
+                >
+                  <View style={[styles.colorSwatch, { backgroundColor: DAY_COLORS[key] }]}>
+                    {/* 여러 색을 고르면 칠하는 순서(왼쪽 위부터)를 번호로 보여 준다 */}
+                    {on && colorList.length > 1 ? <Text style={styles.colorOrder}>{order + 1}</Text> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+            {colorList.length ? (
+              <Pressable style={styles.paletteButton} onPress={() => onChangeColor(null)}>
                 <Text style={styles.paletteButtonText}>지우기</Text>
               </Pressable>
             ) : null}
@@ -478,6 +487,7 @@ const makeStyles = (t: Theme) =>
     markText: { fontSize: 20, lineHeight: 26, includeFontPadding: false, color: t.colors.text },
     markPlaceholder: { fontSize: 14, lineHeight: 20, color: t.colors.subText },
     colorDot: { width: 20, height: 20, borderRadius: 10 },
+    colorDotFilled: { overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border },
     colorDotEmpty: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: t.colors.subText },
     palette: { paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
     // 프리셋 9개를 한 줄에
@@ -494,7 +504,16 @@ const makeStyles = (t: Theme) =>
     colorRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
     colorCell: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
     colorCellOn: { borderWidth: 2, borderColor: t.colors.text },
-    colorSwatch: { width: 26, height: 26, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border },
+    colorSwatch: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    colorOrder: { fontSize: 12, fontWeight: '700', color: t.colors.text },
     paletteActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     customInput: {
       flex: 1,

@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS day_marks (
   emoji TEXT NOT NULL
 );
 
--- 날짜별 칸 배경색 (지출·수입 달력 공용, 값은 theme.ts DAY_COLORS의 키)
+-- 날짜별 칸 배경색 (지출·수입 달력 공용, 값은 theme.ts DAY_COLORS의 키, 쉼표로 최대 4개 "red,blue")
 CREATE TABLE IF NOT EXISTS day_colors (
   date TEXT PRIMARY KEY,
   color TEXT NOT NULL

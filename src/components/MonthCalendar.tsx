@@ -8,8 +8,10 @@ import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { buildWeeks } from '../lib/calendar';
 import { MAX_MARKS, parseMarks } from '../lib/dayMarks';
+import { parseColors } from '../lib/dayColors';
 import { formatNumber } from '../lib/money';
-import { dayColorValue, type Theme, WEEKDAYS } from '../theme';
+import { type Theme, WEEKDAYS } from '../theme';
+import { DayColorFill } from './DayColorFill';
 import { useStyles, useTheme } from '../lib/theme';
 
 interface Props {
@@ -75,7 +77,7 @@ function MonthCalendarImpl({
             const total = totals[c.date];
             const markList = parseMarks(marks[c.date]);
             const mark = markList.join('');
-            const bg = dayColorValue(colors[c.date]);
+            const hasColor = parseColors(colors[c.date]).length > 0;
             const showTotal = (c.inMonth && c.date <= today) || total !== undefined;
             const holiday = holidays[c.date];
             const red = c.weekday === 0 || holiday !== undefined;
@@ -90,13 +92,15 @@ function MonthCalendarImpl({
                   isToday && !circle && styles.todayCell,
                   isSelected && !(isToday && !circle) && styles.selectedCell,
                   // 날짜 색은 오늘·선택 배경보다 우선 (오늘 테두리는 그대로 남는다). 시트에서 고른 색이 바로 보이게.
-                  bg ? { backgroundColor: bg } : null,
+                  // 색 조각(DayColorFill)이 칸 배경 대신 보이게 칸 자체 배경은 비운다
+                  hasColor ? { backgroundColor: 'transparent' } : null,
                 ]}
                 onPress={() => onPressDay(c.date)}
                 onLongPress={() => onLongPressDay(c.date)}
                 delayLongPress={400}
                 accessibilityLabel={`${c.date}${holiday ? ` ${holiday}` : ''}${mark ? ` ${mark}` : ''}${memos[c.date] ? ' 메모 있음' : ''} ${summary}`}
               >
+                {hasColor ? <DayColorFill value={colors[c.date]} /> : null}
                 {memos[c.date] ? <View style={[styles.memoFlag, !c.inMonth && styles.markOut]} /> : null}
                 <View style={[styles.dayNumWrap, isToday && circle && styles.todayCircle]}>
                   <Text

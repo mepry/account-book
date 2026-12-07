@@ -2,7 +2,7 @@
  * 계획 탭 > 예산: 한 달의 할부금 / 고정지출 / 예산을 위에서 아래로 보여준다.
  * - 할부금: 지출에 입력한 할부의 이번 달 분할 건 (자동 연동). 막대는 회차 진행률.
  * - 고정지출·예산: 카테고리별 계획 금액. 막대는 그 달 실제 사용액 / 계획 금액.
- * 머리 줄을 누르면 아래로 펼쳐진다. 고정지출·예산은 지난 달 설정을 가져올 수 있다.
+ * 머리 줄을 누르면 아래로 펼쳐진다. 고정지출·예산이 둘 다 비어 있으면 맨 위 버튼으로 지난 설정을 한 번에 가져온다.
  * 고정지출·예산 항목을 누르면 수정, 길게 누르면 그 항목 사용액에 들어간 지출 목록.
  */
 import { useEffect, useState, type ReactNode } from 'react';
@@ -131,13 +131,34 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
   const planTotal = installmentTotal + sum(fixed) + sum(budgets);
   const spentTotal = installmentTotal + spentOf(fixed) + spentOf(budgets);
 
-  /** 지난 달 설정을 이 달로 가져온다. */
-  const copyPrevious = (kind: BudgetKind): void => {
-    const from = prevMonths[kind];
-    if (!from) return;
-    copyBudgetItems(db, from, ym, kind)
-      .then(bumpDataVersion)
-      .catch((e) => log.error('지난 달 설정 가져오기 실패', e));
+  // 이번 달 고정지출·예산이 둘 다 비어 있고(이 달 데이터를 다 불러온 뒤) 가져올 지난 설정이 있을 때만 가져오기 버튼을 보인다
+  const canCopy = data.ym === ym && items.length === 0 && (prevMonths.fixed !== null || prevMonths.budget !== null);
+  // 두 종류가 같은 달에서 오면 그 달 이름을, 다르면 '지난 설정'으로 보여 준다
+  // (둘 다 없을 수 있으니 ! 단언 없이 null을 그대로 처리한다)
+  const sourceYm = prevMonths.fixed ?? prevMonths.budget;
+  const copyFrom =
+    prevMonths.fixed && prevMonths.budget && prevMonths.fixed !== prevMonths.budget
+      ? '지난'
+      : sourceYm
+        ? ymLabel(sourceYm)
+        : '';
+  const [copying, setCopying] = useState(false);
+
+  /** 고정지출·예산을 각각 가장 최근에 설정한 달에서 이 달로 한 번에 가져온다. */
+  const copyPrevious = async (): Promise<void> => {
+    if (copying) return;
+    setCopying(true);
+    try {
+      for (const kind of ['fixed', 'budget'] as const) {
+        const from = prevMonths[kind];
+        if (from) await copyBudgetItems(db, from, ym, kind);
+      }
+      bumpDataVersion();
+    } catch (e) {
+      log.error('지난 달 설정 가져오기 실패', e);
+    } finally {
+      setCopying(false);
+    }
   };
 
   const toggle = (key: SectionKey): void => setOpen((o) => ({ ...o, [key]: !o[key] }));
@@ -198,11 +219,6 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
               <Pressable style={styles.actionButton} onPress={() => setEdit({ mode: 'add', kind })}>
                 <Text style={styles.actionText}>+ {KIND_LABELS[kind]} 추가</Text>
               </Pressable>
-              {prevMonths[kind] ? (
-                <Pressable style={styles.actionButton} onPress={() => copyPrevious(kind)}>
-                  <Text style={styles.actionText}>{ymLabel(prevMonths[kind]!)} 설정 가져오기</Text>
-                </Pressable>
-              ) : null}
             </View>
           </View>
         ) : null}
@@ -214,6 +230,23 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
     <>
       <ScrollView style={{ backgroundColor: theme.colors.bg }} contentContainerStyle={styles.content}>
         {header}
+
+        {canCopy ? (
+          <Pressable
+            style={[styles.copyButton, copying && styles.copyButtonBusy]}
+            onPress={() => void copyPrevious()}
+            disabled={copying}
+            accessibilityRole="button"
+          >
+            <Text style={styles.copyTitle}>{copyFrom} 설정 가져오기</Text>
+            <Text style={styles.copySub}>
+              {[prevMonths.fixed && `고정지출 (${ymLabel(prevMonths.fixed)})`, prevMonths.budget && `예산 (${ymLabel(prevMonths.budget)})`]
+                .filter(Boolean)
+                .join(' · ')}
+              을 이번 달로 복사해요
+            </Text>
+          </Pressable>
+        ) : null}
 
         <View style={styles.summary}>
           <View style={styles.headerRow}>
@@ -341,6 +374,10 @@ const makeStyles = (t: Theme) =>
       borderColor: t.colors.border,
       backgroundColor: t.colors.bg,
     },
+    copyButton: { marginHorizontal: 6, marginTop: 6, paddingVertical: 14, paddingHorizontal: 16, borderRadius: t.radius, backgroundColor: t.colors.primary, gap: 4 },
+    copyButtonBusy: { opacity: 0.5 },
+    copyTitle: { textAlign: 'center', fontSize: 17, fontWeight: '700', color: t.colors.onPrimary },
+    copySub: { textAlign: 'center', fontSize: 12, color: t.colors.onPrimary, opacity: 0.85 },
     actionButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: t.radius, borderWidth: 1, borderColor: t.colors.border },
     actionText: { fontSize: 14, color: t.colors.text },
   });
