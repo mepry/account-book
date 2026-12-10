@@ -1,5 +1,5 @@
 /**
- * 설정 화면 결제수단 추가·이름 바꾸기·삭제 레이어.
+ * 설정 화면 결제수단 추가·이름 바꾸기·연말정산 공제 종류·삭제 레이어.
  * 쓴 내역이 있는 결제수단은 지우지 않고 숨긴다 (과거 내역·통계에는 이름이 그대로 남는다).
  */
 import { useState } from 'react';
@@ -7,8 +7,11 @@ import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'reac
 import {
   addPaymentMethod,
   countPaymentMethodUsage,
+  DEDUCTION_KIND_LABELS,
   deletePaymentMethod,
   renamePaymentMethod,
+  setPaymentMethodKind,
+  type DeductionKind,
   type PaymentMethod,
 } from '../db/queries';
 import { useDb } from '../hooks/useDb';
@@ -50,13 +53,19 @@ function Body({ target, onClose }: { target: PaymentMethodEditTarget; onClose: (
   const styles = useStyles(makeStyles);
   const db = useDb();
   const [name, setName] = useState(target.mode === 'edit' ? target.method.name : '');
+  const [kind, setKind] = useState<DeductionKind | null>(target.mode === 'edit' ? target.method.deduction_kind : null);
   const [error, setError] = useState<string | null>(null);
 
-  /** 저장 (추가 또는 이름 바꾸기). 이름이 비었거나 겹치면 안내만 하고 닫지 않는다. */
+  /** 저장 (추가 또는 이름 바꾸기 + 공제 종류). 이름이 비었거나 겹치면 안내만 하고 닫지 않는다. */
   const save = async (): Promise<void> => {
     try {
-      if (target.mode === 'add') await addPaymentMethod(db, name);
-      else await renamePaymentMethod(db, target.method.id, name);
+      let id: number;
+      if (target.mode === 'add') id = await addPaymentMethod(db, name);
+      else {
+        id = target.method.id;
+        await renamePaymentMethod(db, id, name);
+      }
+      await setPaymentMethodKind(db, id, kind);
       bumpDataVersion();
       onClose();
     } catch (e) {
@@ -116,6 +125,21 @@ function Body({ target, onClose }: { target: PaymentMethodEditTarget; onClose: (
           onSubmitEditing={() => void save()}
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        <Text style={styles.label}>연말정산 공제 종류</Text>
+        <View style={styles.kinds}>
+          {(Object.keys(DEDUCTION_KIND_LABELS) as DeductionKind[]).map((k) => (
+            <Pressable
+              key={k}
+              style={[styles.kind, kind === k && styles.kindOn]}
+              // 고른 것을 다시 누르면 미지정으로
+              onPress={() => setKind(kind === k ? null : k)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: kind === k }}
+            >
+              <Text style={[styles.kindText, kind === k && styles.kindTextOn]}>{DEDUCTION_KIND_LABELS[k]}</Text>
+            </Pressable>
+          ))}
+        </View>
         <View style={styles.actions}>
           {target.mode === 'edit' ? (
             <Pressable style={[styles.button, styles.danger]} onPress={() => void remove()}>
@@ -150,6 +174,12 @@ const makeStyles = (t: Theme) =>
       color: t.colors.text,
     },
     error: { fontSize: 13, color: t.colors.danger },
+    label: { fontSize: 13, color: t.colors.subText, marginTop: 8 },
+    kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    kind: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: t.radius, borderWidth: 1, borderColor: t.colors.border },
+    kindOn: { borderColor: t.colors.primary, backgroundColor: t.colors.surface },
+    kindText: { fontSize: 13, color: t.colors.subText },
+    kindTextOn: { color: t.colors.text, fontWeight: '700' },
     actions: { flexDirection: 'row', gap: 8, marginTop: 8 },
     button: { flex: 1, paddingVertical: 12, borderRadius: t.radius, alignItems: 'center' },
     danger: { backgroundColor: t.colors.danger },

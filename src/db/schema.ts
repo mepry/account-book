@@ -170,6 +170,8 @@ export async function initSchema(db: SqlDb): Promise<void> {
   await db.exec('PRAGMA foreign_keys = ON;');
   await db.exec(SCHEMA_SQL);
   await ensureColumn(db, 'todos', 'done_at', 'INTEGER');
+  // 연말정산 카드공제 종류: credit / debit / cash_receipt / none (NULL = 미지정)
+  await ensureColumn(db, 'payment_methods', 'deduction_kind', 'TEXT');
   // 할 일은 달별 (ym 열이 없던 때 만든 할 일은 추가한 달로)
   await ensureColumn(db, 'todos', 'ym', 'TEXT');
   await db.exec(`UPDATE todos SET ym = substr(created_at, 1, 7) WHERE ym IS NULL;

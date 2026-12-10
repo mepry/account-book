@@ -214,7 +214,6 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
                 </Pressable>
               );
             })}
-            {list.length > 0 ? <Text style={styles.hint}>항목을 누르면 수정, 길게 누르면 지출 목록을 볼 수 있어요</Text> : null}
             <View style={styles.actions}>
               <Pressable style={styles.actionButton} onPress={() => setEdit({ mode: 'add', kind })}>
                 <Text style={styles.actionText}>+ {KIND_LABELS[kind]} 추가</Text>
@@ -297,7 +296,7 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
                 </Pressable>
               ))
             ) : (
-              <Text style={styles.empty}>이번 달 할부금이 없습니다. 지출 입력에서 할부를 고르면 여기에 나와요.</Text>
+              <Text style={styles.empty}>이번 달 할부금이 없습니다</Text>
             )
           ) : null}
         </View>
@@ -353,15 +352,6 @@ const makeStyles = (t: Theme) =>
     itemTitle: { flex: 1, fontSize: 15, color: t.colors.text },
     itemAmount: { fontSize: 15, fontWeight: '600', color: t.colors.text },
     caption: { fontSize: 12, color: t.colors.subText },
-    hint: {
-      fontSize: 12,
-      color: t.colors.subText,
-      paddingHorizontal: 14,
-      paddingTop: 8,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.border,
-      backgroundColor: t.colors.bg,
-    },
     barTrack: { height: 8, borderRadius: 4, backgroundColor: t.colors.border, overflow: 'hidden' },
     barFill: { height: 8, borderRadius: 4 },
     empty: { padding: 14, fontSize: 13, color: t.colors.subText, backgroundColor: t.colors.bg },

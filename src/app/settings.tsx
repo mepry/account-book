@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Te
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   countTransactions,
+  DEDUCTION_KIND_LABELS,
   getCategories,
   getPaymentMethods,
   getSetting,
@@ -138,9 +139,8 @@ export default function SettingsScreen() {
 
       <Text style={styles.section}>백업·복원</Text>
       <Text style={[styles.help, !lastBackup && { color: theme.colors.danger }]}>
-        {lastBackup ? `마지막 백업: ${lastBackup}` : '아직 백업한 적이 없습니다. 폰을 바꾸거나 앱을 지우면 데이터가 사라져요.'}
+        {lastBackup ? `마지막 백업: ${lastBackup}` : '백업 기록 없음'}
       </Text>
-      <Text style={styles.help}>저장할 폴더(다운로드, 구글 드라이브 등)를 고르면 백업 파일(.db)을 만듭니다.</Text>
       <View style={styles.buttonGroup}>
         <Pressable style={styles.button} onPress={() => void runBackup()} disabled={backupBusy}>
           {backupBusy ? <ActivityIndicator color={theme.colors.onPrimary} /> : <Text style={styles.buttonText}>백업 파일 저장</Text>}
@@ -155,11 +155,13 @@ export default function SettingsScreen() {
       <SmsSettings />
 
       <Text style={styles.section}>결제수단</Text>
-      <Text style={styles.help}>이름을 누르면 이름 바꾸기·삭제입니다. 쓴 내역이 있는 결제수단은 삭제해도 예전 내역에 이름이 남습니다.</Text>
       {payments.map((p) => (
         <View key={p.id} style={styles.row}>
           <Pressable style={styles.nameButton} onPress={() => setPayEdit({ mode: 'edit', method: p })} accessibilityLabel={`${p.name} 수정`}>
-            <Text style={styles.name}>{p.name}</Text>
+            <Text style={styles.name}>
+              {p.name}
+              <Text style={styles.kindText}>  {p.deduction_kind ? DEDUCTION_KIND_LABELS[p.deduction_kind] : '공제 종류 미지정'}</Text>
+            </Text>
           </Pressable>
         </View>
       ))}
@@ -169,9 +171,6 @@ export default function SettingsScreen() {
       <PaymentMethodEditModal target={payEdit} onClose={() => setPayEdit(null)} />
 
       <Text style={styles.section}>카테고리</Text>
-      <Text style={styles.help}>
-        이름을 누르면 이름 바꾸기·삭제, 오른쪽 스위치는 &lsquo;기본 제외&rsquo;(켜 두면 새로 입력할 때 &lsquo;통계 제외&rsquo;가 자동 체크)입니다.
-      </Text>
       <View style={styles.segments}>
         {(['expense', 'income'] as const).map((t) => (
           <Pressable key={t} style={[styles.segment, type === t && styles.segmentActive]} onPress={() => setType(t)}>
@@ -335,6 +334,7 @@ const makeStyles = (t: Theme) =>
     child: { fontWeight: '400', paddingLeft: 12 },
     // 이름 칸 전체를 눌러 수정할 수 있게
     nameButton: { flex: 1, paddingVertical: 4 },
+    kindText: { fontSize: 12, fontWeight: '400', color: t.colors.subText },
     addSub: { paddingHorizontal: 8, paddingVertical: 4, marginRight: 8, borderRadius: t.radius, borderWidth: 1, borderColor: t.colors.border },
     addSubText: { fontSize: 12, color: t.colors.subText },
   });

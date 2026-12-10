@@ -6,6 +6,7 @@
  * → 최근 12개월 막대 차트(대분류 1·2·3위·etc 색으로 쌓음, 막대 누르면 그 달 카테고리별 레이어,
  *   길게 누르면 순위별 금액 캡션).
  * 할부는 분할 건 기준 (v_ledger).
+ * 수입일 때는 맨 아래에 그 해 연말정산 예상 카드.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useMemo, useState } from 'react';
@@ -49,6 +50,7 @@ import { DatePickerModal, OptionPicker, type Option } from './Pickers';
 import { TitleTotalsList } from './TitleTotalsList';
 import { TabScreen, TodayButton, TopBar } from './TopBar';
 import { TransactionForm, type FormTarget } from './TransactionForm';
+import { YearEndTaxSection } from './YearEndTaxSection';
 
 type Mode = 'month' | 'year' | 'custom';
 
@@ -435,11 +437,6 @@ export function StatsScreen() {
         ) : (
           <Text style={styles.empty}>{hasFilter ? '필터에 맞는 내역이 없습니다' : '이 기간에 내역이 없습니다'}</Text>
         )}
-        {cats.length > 0 ? (
-          <Text style={styles.caption}>
-            조각·캡션을 누르면 그 {pieMode === 'payment' ? '결제수단' : '카테고리'}, 가운데 총 합계를 누르면 전체 내역을 볼 수 있어요
-          </Text>
-        ) : null}
 
         {/* 내역(title)별 합계: 헤더를 누르면 정렬 */}
         <Text style={styles.section}>
@@ -462,9 +459,6 @@ export function StatsScreen() {
             })
           }
         />
-        {titles.length > 0 ? (
-          <Text style={styles.caption}>내역을 누르면 거래 목록, 길게 누르면 전체 이름을 볼 수 있어요</Text>
-        ) : null}
 
         {/* 월별 막대 차트 */}
         <Text style={styles.section}>월별 (최근 12개월)</Text>
@@ -527,7 +521,7 @@ export function StatsScreen() {
         </View>
         <View style={styles.summary}>
           <Text style={styles.caption}>
-            {months12[0]} ~ {months12[11]} · 막대를 누르면 그 달 카테고리별, 길게 누르면 1·2·3위 금액을 볼 수 있어요
+            {months12[0]} ~ {months12[11]}
           </Text>
           <View style={styles.summaryRow}>
             <SummaryItem label="합계" value={monthValues.reduce((s, v) => s + v, 0)} />
@@ -559,6 +553,14 @@ export function StatsScreen() {
             </Text>
           </View>
         </View>
+
+        {/* 연말정산 예상: 수입에서만 (보고 있는 기간의 마지막 날이 속한 해) */}
+        {type === 'income' ? (
+          <>
+            <Text style={styles.section}>연말정산</Text>
+            <YearEndTaxSection year={parseInt(to.slice(0, 4), 10)} />
+          </>
+        ) : null}
       </ScrollView>
 
       <DatePickerModal

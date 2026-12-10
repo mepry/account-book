@@ -93,7 +93,7 @@ export function MonthCategorySheet({ ym, type, includeExcluded, filter, onClose,
               </Text>
               <Text style={styles.total}>{formatWon(total)}</Text>
             </View>
-            <Text style={styles.sub}>{count}건 · 카테고리를 누르면 내역이 펼쳐져요</Text>
+            <Text style={styles.sub}>{count}건</Text>
             <ScrollView contentContainerStyle={{ paddingBottom: 12 }} scrollEnabled={!scrollLocked}>
               {ready ? (
                 <TitleTotalsList

@@ -65,15 +65,11 @@ export function SmsSettings() {
   };
 
   if (!smsImportAvailable) {
-    return <Text style={styles.help}>APK로 설치한 앱(안드로이드)에서만 쓸 수 있습니다. Expo Go에서는 동작하지 않아요.</Text>;
+    return <Text style={styles.help}>APK 전용</Text>;
   }
 
   return (
     <View>
-      <Text style={styles.help}>
-        신한·삼성·현대·농협 카드 승인 문자가 오면 앱을 열 때 지출로 자동 추가합니다. 취소 문자가 오면 자동으로 넣은 같은 내역을 지웁니다.
-        카테고리는 같은 가맹점의 지난번 값을 씁니다.
-      </Text>
       <View style={styles.row}>
         <Text style={styles.label}>카드 문자 자동 추가</Text>
         <Switch value={enabled} onValueChange={(v) => void toggle(v)} />
@@ -83,7 +79,7 @@ export function SmsSettings() {
           <Text style={styles.checkText}>지금 새 문자 확인</Text>
         </Pressable>
       ) : null}
-      <Text style={[styles.help, { paddingTop: 12 }]}>해외 결제 환율 (1단위당 원, 메모에 원래 금액이 남아요)</Text>
+      <Text style={[styles.help, { paddingTop: 12 }]}>해외 결제 환율 (1단위당 원)</Text>
       <View style={styles.fxRow}>
         {FX_CURRENCIES.map((c) => (
           <View key={c} style={styles.fxItem}>

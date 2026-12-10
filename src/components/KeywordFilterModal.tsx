@@ -69,7 +69,6 @@ function Body({ value, onApply, onClose }: Omit<Props, 'visible'>) {
           returnKeyType="search"
           onSubmitEditing={() => apply({ keyword, exclude })}
         />
-        <Text style={styles.hint}>태그·내역·상세·메모에서 찾아요</Text>
         <Text style={[styles.label, styles.excludeLabel]}>제외 검색어</Text>
         <TextInput
           style={styles.input}
@@ -81,7 +80,6 @@ function Body({ value, onApply, onClose }: Omit<Props, 'visible'>) {
           returnKeyType="search"
           onSubmitEditing={() => apply({ keyword, exclude })}
         />
-        <Text style={styles.hint}>띄어쓰기로 여러 개. 하나라도 들어 있으면 통계에서 빼요</Text>
         <View style={styles.actions}>
           <Pressable style={[styles.button, styles.clear]} onPress={() => apply({ keyword: '', exclude: '' })}>
             <Text style={styles.clearText}>지우기</Text>
@@ -112,7 +110,6 @@ const makeStyles = (t: Theme) =>
       fontSize: 16,
       color: t.colors.text,
     },
-    hint: { fontSize: 12, color: t.colors.subText },
     actions: { flexDirection: 'row', gap: 8, marginTop: 8 },
     button: { flex: 1, paddingVertical: 12, borderRadius: t.radius, alignItems: 'center' },
     clear: { backgroundColor: t.colors.surface },

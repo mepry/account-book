@@ -17,11 +17,24 @@ export interface Category {
   sort: number;
 }
 
+/** 연말정산 카드공제 종류 */
+export type DeductionKind = 'credit' | 'debit' | 'cash_receipt' | 'none';
+
+/** 공제 종류 이름 (선택 칸·설정 목록 표시용) */
+export const DEDUCTION_KIND_LABELS: Record<DeductionKind, string> = {
+  credit: '신용카드',
+  debit: '체크카드',
+  cash_receipt: '현금영수증',
+  none: '공제 안 됨',
+};
+
 export interface PaymentMethod {
   id: number;
   name: string;
   sort: number;
   hidden: number;
+  /** 연말정산 공제 종류 (NULL = 미지정, 신용카드로 계산) */
+  deduction_kind: DeductionKind | null;
 }
 
 export interface BenefitType {
@@ -383,6 +396,16 @@ export async function addPaymentMethod(db: SqlDb, name: string): Promise<number>
 export async function renamePaymentMethod(db: SqlDb, id: number, name: string): Promise<void> {
   const trimmed = await checkPaymentMethodName(db, name, id);
   await db.run('UPDATE payment_methods SET name = ? WHERE id = ?', [trimmed, id]);
+}
+
+/**
+ * 결제수단의 연말정산 공제 종류를 바꾼다.
+ * @param db DB
+ * @param id 결제수단 id
+ * @param kind 공제 종류 (null = 미지정)
+ */
+export async function setPaymentMethodKind(db: SqlDb, id: number, kind: DeductionKind | null): Promise<void> {
+  await db.run('UPDATE payment_methods SET deduction_kind = ? WHERE id = ?', [kind, id]);
 }
 
 /**
