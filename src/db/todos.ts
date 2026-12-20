@@ -110,18 +110,79 @@ export async function searchTodos(db: SqlDb, query: string, limit = 300): Promis
   );
 }
 
+/** 일정 화면에 1시간짜리로 보여 줄 체크한 할 일 */
+export interface DoneTodo {
+  id: number;
+  text: string;
+  /** 체크한 시 0~23 (체크 시각이 없는 예전 기록은 0) */
+  hour: number;
+  /** 이 할 일이 속한 달 목록 YYYY-MM */
+  ym: string;
+  /** 체크한 날 YYYY-MM-DD */
+  done_date: string;
+  /** 체크한 시각 ms (예전 기록은 null) */
+  done_at: number | null;
+}
+
 /**
- * 기간 안에 체크한 할 일 내용을 날짜별로 묶는다 (각 날짜 안은 체크한 순서). 달력 '일자' 화면용.
+ * 체크한 시각(ms)의 로컬 시. 없으면 0.
+ * @param doneAt 체크한 시각 ms
+ */
+export function doneHour(doneAt: number | null): number {
+  return doneAt == null ? 0 : new Date(doneAt).getHours();
+}
+
+/**
+ * 그날 체크한 할 일과 체크한 시 (체크한 순서). 일정 시간 칸용.
+ * @param db DB
+ * @param date YYYY-MM-DD
+ */
+export async function getTodosDoneOnWithHour(db: SqlDb, date: string): Promise<DoneTodo[]> {
+  const rows = await getTodosDoneOn(db, date);
+  return rows.map((t) => ({
+    id: t.id,
+    text: t.text,
+    hour: doneHour(t.done_at),
+    ym: t.ym,
+    done_date: t.done_date ?? date,
+    done_at: t.done_at,
+  }));
+}
+
+/**
+ * 체크한 할 일의 내용·체크한 날·체크한 시를 고친다 (일정 시간 칸에서 수정).
+ * 날짜나 시가 바뀔 때만 체크 시각을 그 날짜·시 정각으로 바꾸고, 그대로면 원래 체크 시각(순서)을 둔다.
+ * @param db DB
+ * @param todo 원래 값 (id·done_date·done_at 사용)
+ * @param next 새 내용(공백뿐이면 내용은 그대로)·날짜·시
+ */
+export async function updateDoneTodo(
+  db: SqlDb,
+  todo: Pick<DoneTodo, 'id' | 'done_date' | 'done_at'>,
+  next: { text: string; date: string; hour: number },
+): Promise<void> {
+  await updateTodoText(db, todo.id, next.text);
+  if (next.date === todo.done_date && next.hour === doneHour(todo.done_at)) return;
+  const [y, m, d] = next.date.split('-').map((s) => parseInt(s, 10));
+  await setTodoDone(db, todo.id, next.date, new Date(y, m - 1, d, next.hour).getTime());
+}
+
+/**
+ * 기간 안에 체크한 할 일을 날짜별로 묶는다 (각 날짜 안은 체크한 순서). 일정 달력 칸용.
  * @param db DB
  * @param from 시작일 YYYY-MM-DD (포함)
  * @param to 끝일 YYYY-MM-DD (포함)
  */
-export async function getTodosDoneBetween(db: SqlDb, from: string, to: string): Promise<Record<string, string[]>> {
-  const rows = await db.all<{ done_date: string; text: string }>(
-    'SELECT done_date, text FROM todos WHERE done_date BETWEEN ? AND ? ORDER BY done_date, done_at, id',
+export async function getTodosDoneBetween(
+  db: SqlDb,
+  from: string,
+  to: string,
+): Promise<Record<string, { text: string; hour: number }[]>> {
+  const rows = await db.all<{ done_date: string; text: string; done_at: number | null }>(
+    'SELECT done_date, text, done_at FROM todos WHERE done_date BETWEEN ? AND ? ORDER BY done_date, done_at, id',
     [from, to],
   );
-  const byDate: Record<string, string[]> = {};
-  for (const r of rows) (byDate[r.done_date] ??= []).push(r.text);
+  const byDate: Record<string, { text: string; hour: number }[]> = {};
+  for (const r of rows) (byDate[r.done_date] ??= []).push({ text: r.text, hour: doneHour(r.done_at) });
   return byDate;
 }

@@ -5,7 +5,9 @@ import {
   findPreviousBudgetMonth,
   getBudgetItems,
   getBudgetItemTransactions,
+  getUnbudgetedItems,
   saveBudgetItem,
+  UNCATEGORIZED_ID,
 } from '../src/db/budget';
 import { deleteCategory, saveTransaction, suggestCategories, type TxInput } from '../src/db/queries';
 import { initSchema } from '../src/db/schema';
@@ -159,4 +161,48 @@ test('예산 항목 지출 목록: 합계가 사용액과 같다 (소분류 포�
   }
   const major = (await getBudgetItems(db, '2026-11')).find((i) => i.category === '교통비')!;
   expect((await getBudgetItemTransactions(db, major)).map((i) => i.title)).toEqual(['주차', '버스']);
+});
+
+test('예산 없는 지출: 대분류별 0원 항목, 잡힌 지출·할부 분할·다른 달 제외, 미분류는 따로', async () => {
+  await saveTransaction(db, tx({ categoryId: cat['택시'], amount: 8000 })); // 소분류 예산 있음 → 빠짐
+  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500 })); // 교통비 묶음
+  await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 500, excluded: true })); // 제외 항목도 포함
+  await saveTransaction(db, tx({ categoryId: cat['식비'], amount: 12000 })); // 대분류 예산 있음 → 빠짐
+  await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 30000 })); // 문화생활비 묶음
+  await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 90000, installmentMonths: 3 })); // 할부 → 빠짐
+  await saveTransaction(db, tx({ categoryId: null, amount: 700 })); // 미분류
+  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 9999, date: '2026-10-31' })); // 다른 달
+  await saveBudgetItem(db, { ym: '2026-11', kind: 'budget', categoryId: cat['택시'], amount: 20000 });
+  await saveBudgetItem(db, { ym: '2026-11', kind: 'fixed', categoryId: cat['식비'], amount: 300000 });
+
+  const virtual = await getUnbudgetedItems(db, '2026-11');
+  const byName = Object.fromEntries(virtual.map((v) => [v.category, [v.category_id, v.amount, v.spent, v.kind, v.virtual]]));
+  expect(byName).toEqual({
+    교통비: [cat['교통비'], 0, 2000, 'budget', true],
+    문화생활비: [cat['문화생활비'], 0, 30000, 'budget', true],
+    미분류: [UNCATEGORIZED_ID, 0, 700, 'budget', true],
+  });
+  expect(virtual[virtual.length - 1].category).toBe('미분류');
+  expect(new Set(virtual.map((v) => v.id)).size).toBe(virtual.length);
+
+  // 저장한 항목 + 가상 항목 사용액 = 할부 분할을 뺀 그 달 지출 전체
+  const real = await getBudgetItems(db, '2026-11');
+  const all = [...real, ...virtual].reduce((a, i) => a + i.spent, 0);
+  const total = await db.first<{ n: number }>(
+    "SELECT SUM(amount) AS n FROM v_ledger WHERE type = 'expense' AND kind != 'installment_part' AND date LIKE '2026-11-%'",
+  );
+  expect(all).toBe(total!.n);
+
+  // 가상 항목 지출 목록 합계 = 사용액
+  for (const v of virtual) {
+    const list = await getBudgetItemTransactions(db, v);
+    expect(list.reduce((a, i) => a + i.amount, 0)).toBe(v.spent);
+  }
+});
+
+test('예산을 넣으면 그 카테고리는 가상 항목에서 빠진다', async () => {
+  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500 }));
+  expect((await getUnbudgetedItems(db, '2026-11')).map((v) => v.category)).toEqual(['교통비']);
+  await saveBudgetItem(db, { ym: '2026-11', kind: 'budget', categoryId: cat['교통비'], amount: 50000 });
+  expect(await getUnbudgetedItems(db, '2026-11')).toEqual([]);
 });

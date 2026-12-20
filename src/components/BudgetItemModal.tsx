@@ -14,8 +14,8 @@ import { type Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
 import { CategoryTreePicker } from './CategoryTreePicker';
 
-/** 창을 여는 방법: 새 항목(종류) 또는 기존 항목 수정 */
-export type BudgetEditTarget = { mode: 'add'; kind: BudgetKind } | { mode: 'edit'; item: BudgetItem };
+/** 창을 여는 방법: 새 항목(종류, 처음 고른 카테고리) 또는 기존 항목 수정 */
+export type BudgetEditTarget = { mode: 'add'; kind: BudgetKind; categoryId?: number } | { mode: 'edit'; item: BudgetItem };
 
 export const KIND_LABELS: Record<BudgetKind, string> = { fixed: '고정지출', budget: '예산' };
 
@@ -43,7 +43,9 @@ function BudgetItemDialog({ target, ym, categories, usedCategoryIds, onClose }: 
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const db = useDb();
-  const [categoryId, setCategoryId] = useState<number | null>(target.mode === 'edit' ? target.item.category_id : null);
+  const [categoryId, setCategoryId] = useState<number | null>(
+    target.mode === 'edit' ? target.item.category_id : (target.categoryId ?? null),
+  );
   const [amountText, setAmountText] = useState(target.mode === 'edit' ? formatNumber(target.item.amount) : '');
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -101,7 +103,8 @@ function BudgetItemDialog({ target, ym, categories, usedCategoryIds, onClose }: 
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.colors.subText}
-              autoFocus={target.mode === 'edit'}
+              // 카테고리가 정해진 채로 열리면 바로 금액을 넣는다
+              autoFocus={target.mode === 'edit' || target.categoryId !== undefined}
             />
             <Text style={styles.won}>원</Text>
           </View>

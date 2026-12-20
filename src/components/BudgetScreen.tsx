@@ -4,6 +4,8 @@
  * - 고정지출·예산: 카테고리별 계획 금액. 막대는 그 달 실제 사용액 / 계획 금액.
  * 머리 줄을 누르면 아래로 펼쳐진다. 고정지출·예산이 둘 다 비어 있으면 맨 위 버튼으로 지난 설정을 한 번에 가져온다.
  * 고정지출·예산 항목을 누르면 수정, 길게 누르면 그 항목 사용액에 들어간 지출 목록.
+ * 고정지출·예산 어디에도 잡히지 않은 지출은 예산 영역 아래에 대분류별 '예산 0원' 항목으로 보여 준다 (저장 안 함).
+ * 누르면 그 카테고리로 예산 추가 창이 열린다.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +14,8 @@ import {
   findPreviousBudgetMonth,
   getBudgetItems,
   getBudgetItemTransactions,
+  getUnbudgetedItems,
+  UNCATEGORIZED_ID,
   type BudgetItem,
   type BudgetKind,
 } from '../db/budget';
@@ -69,10 +73,18 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
   const styles = useStyles(makeStyles);
   const db = useDb();
   const version = useDataVersion();
-  const [data, setData] = useState<{ ym: string; installments: InstallmentItem[]; items: BudgetItem[]; income: number }>({
+  const [data, setData] = useState<{
+    ym: string;
+    installments: InstallmentItem[];
+    items: BudgetItem[];
+    /** 예산 없는 지출 (예산 0원 가상 항목) */
+    unbudgeted: BudgetItem[];
+    income: number;
+  }>({
     ym,
     installments: [],
     items: [],
+    unbudgeted: [],
     income: 0,
   });
   const [categories, setCategories] = useState<Category[]>([]);
@@ -108,11 +120,12 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
       findPreviousBudgetMonth(db, ym, 'budget'),
       // 이번 달 수입 (지출·수입 탭 기본값과 같이 통계 제외 항목은 뺀다)
       getDailyTotals(db, 'income', ym, false),
+      getUnbudgetedItems(db, ym),
     ])
-      .then(([installments, items, cats, prevFixed, prevBudget, incomeByDay]) => {
+      .then(([installments, items, cats, prevFixed, prevBudget, incomeByDay, unbudgeted]) => {
         if (!alive) return;
         const income = Object.values(incomeByDay).reduce((a, v) => a + v, 0);
-        setData({ ym, installments, items, income });
+        setData({ ym, installments, items, unbudgeted, income });
         setCategories(cats);
         setPrevMonths({ fixed: prevFixed, budget: prevBudget });
       })
@@ -122,9 +135,10 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
     };
   }, [db, ym, version]);
 
-  const { installments, items, income } = data;
+  const { installments, items, unbudgeted, income } = data;
   const fixed = items.filter((i) => i.kind === 'fixed');
-  const budgets = items.filter((i) => i.kind === 'budget');
+  // 예산 영역: 저장한 예산 다음에 예산 없는 지출(0원 가상 항목)
+  const budgets = [...items.filter((i) => i.kind === 'budget'), ...unbudgeted];
   const sum = (list: { amount: number }[]): number => list.reduce((s, i) => s + i.amount, 0);
   const spentOf = (list: BudgetItem[]): number => list.reduce((s, i) => s + i.spent, 0);
   const installmentTotal = sum(installments);
@@ -179,9 +193,9 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
               {formatWon(planned)} {isOpen ? '▴' : '▾'}
             </Text>
           </View>
-          {planned > 0 ? (
+          {planned > 0 || spent > 0 ? (
             <>
-              <Bar ratio={spent / planned} />
+              <Bar ratio={planned > 0 ? spent / planned : 2} />
               <Text style={[styles.caption, spent > planned && { color: theme.colors.danger }]}>
                 사용 {formatWon(spent)} · {spent > planned ? `${formatWon(spent - planned)} 초과` : `남음 ${formatWon(planned - spent)}`}
               </Text>
@@ -196,7 +210,18 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
                 <Pressable
                   key={item.id}
                   style={styles.item}
-                  onPress={() => setEdit({ mode: 'edit', item })}
+                  // 가상 항목은 그 카테고리로 예산 추가 (미분류는 카테고리 없이)
+                  onPress={() =>
+                    setEdit(
+                      item.virtual
+                        ? {
+                            mode: 'add',
+                            kind: 'budget',
+                            categoryId: item.category_id === UNCATEGORIZED_ID ? undefined : item.category_id,
+                          }
+                        : { mode: 'edit', item },
+                    )
+                  }
                   // 길게 누르면 이 항목 사용액에 들어간 지출 목록
                   onLongPress={() => setListItem(item)}
                 >
@@ -206,9 +231,10 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
                     </Text>
                     <Text style={styles.itemAmount}>{formatWon(item.amount)}</Text>
                   </View>
-                  <Bar ratio={item.amount > 0 ? item.spent / item.amount : 0} />
+                  <Bar ratio={item.amount > 0 ? item.spent / item.amount : item.spent > 0 ? 2 : 0} />
                   <Text style={[styles.caption, over && { color: theme.colors.danger }]}>
-                    사용 {formatWon(item.spent)} ({item.amount > 0 ? Math.round((item.spent / item.amount) * 100) : 0}%)
+                    사용 {formatWon(item.spent)}
+                    {item.amount > 0 ? ` (${Math.round((item.spent / item.amount) * 100)}%)` : ''}
                     {over ? ` · ${formatWon(item.spent - item.amount)} 초과` : ''}
                   </Text>
                 </Pressable>

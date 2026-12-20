@@ -22,6 +22,7 @@ export const BACKUP_TABLES = [
   'budget_items',
   'sms_imports',
   'todos',
+  'schedules',
 ] as const;
 
 /** 이 앱 백업으로 보려면 꼭 있어야 하는 표 */

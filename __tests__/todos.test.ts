@@ -4,7 +4,19 @@
 import type { SqlDb } from '../src/db/adapter';
 import { getDayHolidays, getDayMemos, setDayHoliday, setDayMemo } from '../src/db/queries';
 import { initSchema } from '../src/db/schema';
-import { addTodo, deleteTodo, getTodos, getTodosDoneBetween, getTodosDoneOn, searchTodos, setTodoDone, updateTodoText } from '../src/db/todos';
+import {
+  addTodo,
+  deleteTodo,
+  doneHour,
+  getTodos,
+  getTodosDoneBetween,
+  getTodosDoneOn,
+  getTodosDoneOnWithHour,
+  searchTodos,
+  setTodoDone,
+  updateDoneTodo,
+  updateTodoText,
+} from '../src/db/todos';
 import { openMemoryTarget } from './testDb';
 
 let db: SqlDb;
@@ -62,14 +74,29 @@ test('기간 안에 체크한 할 일을 날짜별로 (체크한 순서, 범위 
   const c = (await addTodo(db, '세탁', '2026-12-01 09:02'))!;
   const d = (await addTodo(db, '다음 달', '2026-12-01 09:03'))!;
   await addTodo(db, '안 한 일', '2026-12-01 09:04');
-  await setTodoDone(db, b, '2026-12-03', 1000);
-  await setTodoDone(db, a, '2026-12-03', 2000);
-  await setTodoDone(db, c, '2026-12-05', 3000);
-  await setTodoDone(db, d, '2027-01-02', 4000);
+  // 체크 시각은 로컬 시간으로 (시 계산이 시간대와 무관하게)
+  const t9 = new Date(2026, 11, 3, 9, 30).getTime();
+  const t14 = new Date(2026, 11, 3, 14, 5).getTime();
+  await setTodoDone(db, b, '2026-12-03', t9);
+  await setTodoDone(db, a, '2026-12-03', t14);
+  await setTodoDone(db, c, '2026-12-05', new Date(2026, 11, 5, 23, 59).getTime());
+  await setTodoDone(db, d, '2027-01-02', new Date(2027, 0, 2, 8, 0).getTime());
   expect(await getTodosDoneBetween(db, '2026-11-29', '2027-01-01')).toEqual({
-    '2026-12-03': ['장보기', '병원'],
-    '2026-12-05': ['세탁'],
+    '2026-12-03': [
+      { text: '장보기', hour: 9 },
+      { text: '병원', hour: 14 },
+    ],
+    '2026-12-05': [{ text: '세탁', hour: 23 }],
   });
+  expect(await getTodosDoneOnWithHour(db, '2026-12-03')).toEqual([
+    { id: b, text: '장보기', hour: 9, ym: '2026-12', done_date: '2026-12-03', done_at: t9 },
+    { id: a, text: '병원', hour: 14, ym: '2026-12', done_date: '2026-12-03', done_at: t14 },
+  ]);
+});
+
+test('체크 시각이 없는 예전 기록은 0시', () => {
+  expect(doneHour(null)).toBe(0);
+  expect(doneHour(new Date(2026, 0, 1, 17, 0).getTime())).toBe(17);
 });
 
 test('할 일 검색: 전체 기간, 대소문자 무시, 최근 달부터, 빈 검색어는 결과 없음', async () => {
@@ -123,4 +150,22 @@ test('직접 지정 휴일: 저장·바꾸기·빈 값이면 해제', async () =
   await setDayHoliday(db, '2026-12-31', '종무식');
   await setDayHoliday(db, '2026-12-31', null);
   expect(await getDayHolidays(db, '2026-12-01', '2026-12-31')).toEqual({ '2026-12-24': '연차' });
+});
+
+test('체크한 할 일 수정: 날짜·시가 바뀔 때만 체크 시각을 바꾼다', async () => {
+  const id = (await addTodo(db, '산책', '2026-12-01 09:00'))!;
+  const at = new Date(2026, 11, 3, 9, 30).getTime();
+  await setTodoDone(db, id, '2026-12-03', at);
+  const [orig] = await getTodosDoneOnWithHour(db, '2026-12-03');
+
+  // 내용만 바꾸면 체크 시각 그대로
+  await updateDoneTodo(db, orig, { text: '공원 산책', date: '2026-12-03', hour: 9 });
+  expect(await getTodosDoneOnWithHour(db, '2026-12-03')).toMatchObject([{ text: '공원 산책', hour: 9, done_at: at }]);
+
+  // 시를 바꾸면 그 시 정각, 날짜를 바꾸면 그날로 옮겨진다
+  await updateDoneTodo(db, orig, { text: '공원 산책', date: '2026-12-04', hour: 18 });
+  expect(await getTodosDoneOnWithHour(db, '2026-12-03')).toEqual([]);
+  expect(await getTodosDoneOnWithHour(db, '2026-12-04')).toMatchObject([
+    { text: '공원 산책', hour: 18, done_at: new Date(2026, 11, 4, 18).getTime() },
+  ]);
 });

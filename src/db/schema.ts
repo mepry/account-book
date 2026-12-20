@@ -113,6 +113,18 @@ CREATE TABLE IF NOT EXISTS todos (
 );
 CREATE INDEX IF NOT EXISTS idx_todos_done ON todos(done_date);
 
+-- 시간 투두 (일정 달력). 1시간 단위: start_hour 0~23부터 hours시간 (start_hour + hours <= 24)
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  start_hour INTEGER NOT NULL,
+  hours INTEGER NOT NULL DEFAULT 1,
+  text TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_date ON schedules(date);
+
 -- 월별 고정지출·예산 (카테고리별 계획 금액). 한 달에 한 카테고리는 한 번만
 CREATE TABLE IF NOT EXISTS budget_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

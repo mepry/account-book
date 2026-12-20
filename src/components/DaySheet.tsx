@@ -1,13 +1,13 @@
 /**
  * 날짜를 탭하면 아래에서 올라오는 그날 내역 목록. 항목을 탭하면 수정 폼, 길게 누르면 삭제 확인.
  * 제목 옆 이모지 버튼으로 그 날짜에 이모지(최대 3개)를, 색 버튼으로 달력 칸 배경색을,
- * 메모 아이콘 버튼으로 날짜 메모와 휴일 이름을 고친다 (지출·수입·일자 달력 공용).
+ * 메모 아이콘 버튼으로 날짜 메모와 휴일 이름을 고친다 (지출·수입·일정 달력 공용).
  * 메모가 있으면 날짜 아래에 늘 보여준다 (보기 전용, 고칠 때만 메모 버튼).
  * 날짜 아래에는 그날 체크한 TODO를 체크한 순서로 보여준다 (보기 전용, 3개 넘으면 스크롤).
- * 일자 모드에서는 거래 목록·추가 버튼 대신 TODO와 그날 지출·수입 합계 한 줄만 보여준다.
+ * 일정 모드에서는 거래 목록·추가 버튼 대신 children(시간 칸)과 그날 지출·수입 합계 한 줄을 보여준다.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LedgerItem } from '../db/queries';
@@ -24,8 +24,8 @@ import { useStyles, useTheme } from '../lib/theme';
 
 interface Props {
   date: string | null;
-  /** 지출 / 수입 / 일자 */
-  mode: LedgerMode;
+  /** 지출 / 수입 / 일정 */
+  mode: LedgerMode | 'schedule';
   items: LedgerItem[];
   /** 이 날짜 내역을 아직 불러오는 중 (이전 날짜 내역을 보여주지 않기 위함) */
   loading?: boolean;
@@ -56,8 +56,10 @@ interface Props {
   onChangeHoliday: (date: string, name: string | null) => void;
   /** 이 날짜에 체크한 TODO */
   todos: Todo[];
-  /** 일자 모드: 그날 지출·수입 합계 (제외 항목 빼고) */
+  /** 일정 모드: 그날 지출·수입 합계 (제외 항목 빼고) */
   dayTotals?: { expense: number; income: number };
+  /** 일정 모드: 시간 칸 */
+  children?: ReactNode;
 }
 
 /** 자주 쓰는 이모지: 티켓, 팝콘, 밥, 술, 병원, 뮤지컬, 선물, 커피, 쇼핑백 */
@@ -81,8 +83,6 @@ interface MemoDraft {
 /** TODO 한 줄 높이 — 이 높이로 최대 3줄까지 보이고 나머지는 스크롤 */
 const TODO_ROW_HEIGHT = 30;
 const TODO_MAX_ROWS = 3;
-/** 일자 모드는 TODO가 주인공이라 더 많이 보여준다 */
-const TODO_MAX_ROWS_DAY = 8;
 /** 메모 보기 칸 최대 높이 (약 4줄, 넘치면 스크롤) */
 const MEMO_VIEW_MAX_HEIGHT = 84;
 
@@ -110,8 +110,9 @@ export function DaySheet({
   onChangeHoliday,
   todos,
   dayTotals,
+  children,
 }: Props) {
-  const isDay = mode === 'day';
+  const isSchedule = mode === 'schedule';
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   // 하단 내비게이션 바(홈 버튼)만큼 시트 아래 여백을 더 둔다
@@ -192,7 +193,7 @@ export function DaySheet({
           {
             // 키보드가 올라오면 시트를 키보드 위로 밀어 올려 입력창이 가리지 않게 한다
             paddingBottom: 16 + Math.max(keyboard, insets.bottom),
-            maxHeight: keyboard > 0 ? window.height - keyboard * 0.9 : '70%',
+            maxHeight: keyboard > 0 ? window.height - keyboard * 0.9 : isSchedule ? '90%' : '70%',
           },
         ]}
       >
@@ -241,7 +242,7 @@ export function DaySheet({
               />
             </Pressable>
           </View>
-          {isDay ? null : (
+          {isSchedule ? null : (
             <Text style={[styles.total, { color: mode === 'expense' ? theme.colors.expense : theme.colors.income }]}>
               {loading ? '' : formatWon(total)}
             </Text>
@@ -361,11 +362,11 @@ export function DaySheet({
             </ScrollView>
           </View>
         ) : null}
-        {todos.length ? (
+        {todos.length > 0 && !isSchedule ? (
           <View style={styles.todoBox}>
             <ScrollView
               key={date ?? ''}
-              style={{ maxHeight: TODO_ROW_HEIGHT * (isDay ? TODO_MAX_ROWS_DAY : TODO_MAX_ROWS) }}
+              style={{ maxHeight: TODO_ROW_HEIGHT * TODO_MAX_ROWS }}
               nestedScrollEnabled
               // 안드로이드: 스크롤 막대를 늘 보여서 더 있다는 걸 알 수 있게
               persistentScrollbar
@@ -381,9 +382,12 @@ export function DaySheet({
             </ScrollView>
           </View>
         ) : null}
-        {isDay ? (
+        {isSchedule ? (
           <>
-            {!loading && !todos.length ? <Text style={styles.empty}>완료한 할 일이 없습니다</Text> : null}
+            {/* 메모·팔레트를 펼쳐 화면이 모자라면 시간 칸만 스크롤 */}
+            <ScrollView style={styles.scheduleScroll} nestedScrollEnabled>
+              {children}
+            </ScrollView>
             {dayTotals ? (
               <Text style={styles.dayTotals}>
                 지출 <Text style={{ color: theme.colors.expense }}>{formatWon(dayTotals.expense)}</Text>
@@ -441,7 +445,7 @@ export function DaySheet({
             )}
           />
         )}
-        {date && !isDay ? (
+        {date && !isSchedule ? (
           <Pressable style={styles.addButton} onPress={() => leave(() => onAdd(date))}>
             <Text style={styles.addText}>+ 이 날짜에 추가</Text>
           </Pressable>
@@ -453,6 +457,7 @@ export function DaySheet({
 
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
+    scheduleScroll: { flexShrink: 1 },
     dayTotals: {
       fontSize: 14,
       color: t.colors.subText,

@@ -1,9 +1,9 @@
 /**
- * 계획 탭 > TODO: 달마다 할 일을 입력하고, 체크로 완료 표시 (오른쪽에 체크한 날).
+ * 할 일 목록 (일정 화면의 '완료 / 전체'에서 열림): 달마다 시간 없는 할 일을 입력하고, 체크로 완료 표시 (오른쪽에 체크한 날).
  * 줄 노트 한 장처럼 화면에 들어가는 만큼만 보여 주고, 넘치면 아래 < 1/3 > 로 페이지를 넘긴다.
  * 안 한 일이 앞, 완료한 일은 맨 뒤.
  * 체크는 바로 되고, 해제는 확인 창에서 "예"를 눌러야 한다. 해제하면 체크한 날이 지워진다.
- * 체크한 할 일은 지출·수입 달력의 그날 레이어에도 나온다.
+ * 체크한 할 일은 지출·수입 달력의 그날 시트에도 나온다.
  * 할 일을 누르면 내용 수정, 길게 누르면 삭제 확인.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -32,7 +32,7 @@ const shortDate = (d: string): string => d.slice(2).replace(/-/g, '.');
 /**
  * TODO 목록 화면 본문.
  * @param ym 보고 있는 달 YYYY-MM (이 달의 할 일만 보이고, 새 할 일도 이 달에 들어간다)
- * @param header 스크롤 맨 위에 놓을 것 (계획 탭 세그먼트·달 이동)
+ * @param header 스크롤 맨 위에 놓을 것 (달 이동)
  */
 export function TodoList({ ym, header }: { ym: string; header?: ReactNode }) {
   const theme = useTheme();

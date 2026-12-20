@@ -19,6 +19,7 @@ import {
   setSetting,
   type TxInput,
 } from '../src/db/queries';
+import { addSchedule, getSchedulesOn } from '../src/db/schedules';
 import { initSchema } from '../src/db/schema';
 
 let dir: string;
@@ -64,6 +65,7 @@ async function makeBackup(): Promise<{ backupPath: string; parentId: number }> {
   await saveTransaction(src, { ...base, type: 'income', title: '월급', amount: 3000000, tags: [] });
   await setDayMark(src, '2026-11-04', '🎉');
   await setSetting(src, 'theme', 'sage');
+  await addSchedule(src, { date: '2026-11-05', start_hour: 10, hours: 2, text: '병원' }, '2026-11-01 09:00');
   const backupPath = join(dir, backupFileName(new Date(2026, 10, 6, 21, 30)));
   await src.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
   return { backupPath, parentId };
@@ -87,6 +89,7 @@ test('백업 → 다른 DB에 복원하면 내역·할부·태그·이모지·�
   expect(inst).toMatchObject({ title: '노트북', amount: 30000, installmentMonths: 3, tags: ['전자'] });
   expect(await getDayMarks(target, '2026-11-01', '2026-11-30')).toEqual({ '2026-11-04': '🎉' });
   expect(await getSetting(target, 'theme')).toBe('sage');
+  expect((await getSchedulesOn(target, '2026-11-05')).map((r) => [r.text, r.start_hour, r.hours])).toEqual([['병원', 10, 2]]);
   const titles = await target.all<{ title: string }>('SELECT title FROM transactions');
   expect(titles.map((t) => t.title)).not.toContain('지워질 내역');
 

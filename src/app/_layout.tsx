@@ -1,5 +1,5 @@
 /**
- * 루트 레이아웃: 앱 DB(SQLiteProvider) 초기화 + 테마 + 스택(탭, 설정, 검색).
+ * 루트 레이아웃: 앱 DB(SQLiteProvider) 초기화 + 테마 + 스택(탭, 설정, 검색, 할 일).
  */
 import { Stack } from 'expo-router';
 import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
@@ -47,6 +47,7 @@ function ThemedStack() {
         <Stack.Screen name="settings" options={{ title: '설정' }} />
         <Stack.Screen name="search" options={{ title: '검색' }} />
         <Stack.Screen name="todo-search" options={{ title: '할 일 검색' }} />
+        <Stack.Screen name="todos" options={{ title: '할 일' }} />
       </Stack>
     </>
   );

@@ -1,5 +1,5 @@
 /**
- * 달 이동 줄: ← YYYY년 M월 → (계획 탭의 예산·TODO 공용).
+ * 달 이동 줄: ← YYYY년 M월 → (계획 탭 예산·할 일 목록 공용).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type Theme } from '../theme';
@@ -43,8 +43,8 @@ export function MonthNav({ ym, onChange }: { ym: string; onChange: (ym: string) 
 
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
-    // 바로 위에 세그먼트가 있어 위 여백은 두지 않는다
-    controls: { flexDirection: 'row', gap: 6, padding: 6, paddingTop: 0 },
+    // 가계부·일정 화면의 컨트롤 줄과 같은 여백
+    controls: { flexDirection: 'row', gap: 6, padding: 6, paddingTop: 14 },
     pill: { flex: 1, backgroundColor: t.colors.surface, borderRadius: t.radius, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
     arrow: { flex: 1 },
     pillText: { fontSize: 17, color: t.colors.text },
