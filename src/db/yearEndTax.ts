@@ -92,7 +92,7 @@ export async function saveSalaryCategoryIds(db: SqlDb, ids: number[]): Promise<v
 }
 
 /**
- * 기간 수입 중 고른 카테고리(대분류면 소분류 포함) 합계. 급여라서 "제외" 체크와 관계없이 모두 더한다.
+ * 기간 수입 중 고른 카테고리(대분류면 소분류 포함) 합계.
  * @param db DB
  * @param from 시작일 YYYY-MM-DD
  * @param to 끝일 YYYY-MM-DD
@@ -123,8 +123,7 @@ export interface SpendingByKind {
 }
 
 /**
- * 기간 지출을 결제수단 공제 종류별로 합산한다. 실제로 카드를 쓴 금액이라 "통계 제외" 체크와 관계없이 모두 더한다
- * (할부는 분할 건 기준). 저축 이체처럼 공제 대상이 아닌 건 결제수단을 "공제 안 됨"으로 두면 빠진다.
+ * 기간 지출을 결제수단 공제 종류별로 합산한다 (할부는 분할 건 기준). 저축 이체처럼 공제 대상이 아닌 건 결제수단을 "공제 안 됨"으로 두면 빠진다.
  * @param db DB
  * @param from 시작일 YYYY-MM-DD
  * @param to 끝일 YYYY-MM-DD

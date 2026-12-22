@@ -1,8 +1,8 @@
 /**
- * 설정: 테마, 백업·복원, 카드 문자 자동 추가, 결제수단 추가·수정·삭제, 카테고리 추가·수정·삭제와 "기본 제외" 설정.
+ * 설정: 테마, 백업·복원, 카드 문자 자동 추가, 결제수단 추가·수정·삭제, 카테고리 추가·수정·삭제.
  */
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   countTransactions,
@@ -10,7 +10,6 @@ import {
   getCategories,
   getPaymentMethods,
   getSetting,
-  setCategoryDefaultExcluded,
   THEME_SETTING_KEY,
   type Category,
   type PaymentMethod,
@@ -209,13 +208,6 @@ export default function SettingsScreen() {
               <Text style={styles.addSubText}>+ 소분류</Text>
             </Pressable>
           ) : null}
-          <Switch
-            value={c.default_excluded === 1}
-            onValueChange={async (v) => {
-              await setCategoryDefaultExcluded(db, c.id, v);
-              bumpDataVersion();
-            }}
-          />
         </View>
       ))}
       <Pressable style={[styles.button, styles.buttonSecondary, { marginTop: 12 }]} onPress={() => setCatEdit({ mode: 'add', type, parent: null })}>

@@ -75,22 +75,19 @@ async function findPaymentMethod(db: SqlDb, sms: CardSms): Promise<number | null
 }
 
 /**
- * 같은 가맹점의 지난번 카테고리와, 그 카테고리의 "기본 제외" 여부.
+ * 같은 가맹점의 지난번 카테고리.
  * @param db DB
  * @param title 가맹점(내역)
  */
-async function guessCategory(db: SqlDb, title: string): Promise<{ categoryId: number | null; excluded: boolean }> {
-  const row = await db.first<{ category_id: number | null; flag: number | null }>(
-    `SELECT t.category_id,
-            MAX(COALESCE(c.default_excluded, 0), COALESCE(pc.default_excluded, 0)) AS flag
+async function guessCategory(db: SqlDb, title: string): Promise<number | null> {
+  const row = await db.first<{ category_id: number | null }>(
+    `SELECT t.category_id
      FROM transactions t
-     LEFT JOIN categories c ON c.id = t.category_id
-     LEFT JOIN categories pc ON pc.id = c.parent_id
      WHERE t.type = 'expense' AND t.kind != 'installment_part' AND t.title = ? AND t.category_id IS NOT NULL
      ORDER BY t.date DESC, t.time DESC, t.id DESC LIMIT 1`,
     [title],
   );
-  return { categoryId: row?.category_id ?? null, excluded: row?.flag === 1 };
+  return row?.category_id ?? null;
 }
 
 /**
@@ -122,7 +119,7 @@ export async function importCardSms(db: SqlDb, msg: IncomingSms, rates: Record<s
     if (target) await deleteTransaction(db, target.id);
     result = 'cancelled';
   } else {
-    const { categoryId, excluded } = await guessCategory(db, sms.merchant);
+    const categoryId = await guessCategory(db, sms.merchant);
     const foreignMemo =
       sms.currency && sms.foreignAmount !== null
         ? `${sms.currency} ${sms.foreignAmount.toFixed(2)}${rates[sms.currency] ? ` (환율 ${rates[sms.currency]} 적용)` : ' (환율 없음, 금액 직접 입력)'}`
@@ -139,7 +136,6 @@ export async function importCardSms(db: SqlDb, msg: IncomingSms, rates: Record<s
       categoryId,
       paymentMethodId: await findPaymentMethod(db, sms),
       installmentMonths: sms.installmentMonths,
-      excluded,
       tags: [],
     });
     result = 'added';

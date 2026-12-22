@@ -28,7 +28,6 @@ interface Props {
   /** 보여줄 달 YYYY-MM (null이면 닫힘) */
   ym: string | null;
   type: TxType;
-  includeExcluded: boolean;
   filter: StatsFilter;
   onClose: () => void;
   /** 내역 탭 → 수정 대상 id */
@@ -51,7 +50,7 @@ function monthRange(ym: string): { from: string; to: string } {
 /**
  * 한 달 카테고리별 합계 바텀시트.
  */
-export function MonthCategorySheet({ ym, type, includeExcluded, filter, onClose, onPressItem, onLongPressItem }: Props) {
+export function MonthCategorySheet({ ym, type, filter, onClose, onPressItem, onLongPressItem }: Props) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const db = useDb();
@@ -60,19 +59,19 @@ export function MonthCategorySheet({ ym, type, includeExcluded, filter, onClose,
   const [data, setData] = useState<{ key: string; rows: CategoryTotalCount[] } | null>(null);
   /** 카테고리 이름 말풍선을 보는 동안 스크롤 잠금 */
   const [scrollLocked, setScrollLocked] = useState(false);
-  const key = ym ? `${ym}|${type}|${includeExcluded}|${JSON.stringify(filter)}` : '';
+  const key = ym ? `${ym}|${type}|${JSON.stringify(filter)}` : '';
 
   useEffect(() => {
     if (!ym) return;
     let alive = true;
     const { from, to } = monthRange(ym);
-    getCategoryTotals(db, type, from, to, includeExcluded, filter)
+    getCategoryTotals(db, type, from, to, filter)
       .then((rows) => alive && setData({ key, rows }))
       .catch((e) => log.error('월 카테고리 조회 실패', e));
     return () => {
       alive = false;
     };
-  }, [db, ym, type, includeExcluded, filter, key, version]);
+  }, [db, ym, type, filter, key, version]);
 
   const ready = data !== null && data.key === key;
   const rows: CategoryRow[] = ready ? data.rows.map((r) => ({ ...r, key: `${r.id}` })) : [];
@@ -106,7 +105,6 @@ export function MonthCategorySheet({ ym, type, includeExcluded, filter, onClose,
                       type={type}
                       categoryId={row.id}
                       ym={ym}
-                      includeExcluded={includeExcluded}
                       filter={filter}
                       onPressItem={onPressItem}
                       onLongPressItem={onLongPressItem}
@@ -131,7 +129,6 @@ function CategoryItems({
   type,
   categoryId,
   ym,
-  includeExcluded,
   filter,
   onPressItem,
   onLongPressItem,
@@ -139,7 +136,6 @@ function CategoryItems({
   type: TxType;
   categoryId: number | null;
   ym: string;
-  includeExcluded: boolean;
   filter: StatsFilter;
   onPressItem: (editId: number) => void;
   onLongPressItem: (item: CategoryItem) => void;
@@ -152,13 +148,13 @@ function CategoryItems({
   useEffect(() => {
     let alive = true;
     const { from, to } = monthRange(ym);
-    getCategoryItems(db, type, categoryId, from, to, includeExcluded, filter)
+    getCategoryItems(db, type, categoryId, from, to, filter)
       .then((r) => alive && setItems(r))
       .catch((e) => log.error('카테고리 내역 조회 실패', e));
     return () => {
       alive = false;
     };
-  }, [db, type, categoryId, ym, includeExcluded, filter, version]);
+  }, [db, type, categoryId, ym, filter, version]);
 
   if (items === null) return <Text style={styles.loading}>불러오는 중…</Text>;
   if (items.length === 0) return <Text style={styles.loading}>내역이 없습니다</Text>;
@@ -167,7 +163,7 @@ function CategoryItems({
       {items.map((it) => (
         <Pressable
           key={it.id}
-          style={[styles.item, it.excluded ? styles.excluded : null]}
+          style={styles.item}
           onPress={() => onPressItem(it.edit_id)}
           onLongPress={() => onLongPressItem(it)}
         >
@@ -181,7 +177,6 @@ function CategoryItems({
               {[
                 it.category,
                 it.installment_seq ? `할부 ${it.installment_seq}/${it.installment_months}` : null,
-                it.excluded ? '제외' : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -206,7 +201,6 @@ const makeStyles = (t: Theme) =>
     loading: { textAlign: 'center', color: t.colors.subText, paddingVertical: 14 },
     // 펼친 내역은 카테고리 줄보다 안쪽으로 들여 써서 구분한다
     item: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 32, paddingRight: 16, paddingVertical: 8 },
-    excluded: { opacity: 0.5 },
     itemDate: { width: 40, fontSize: 12, color: t.colors.subText },
     itemTitle: { fontSize: 14, color: t.colors.text },
     itemSub: { fontSize: 11, color: t.colors.subText, marginTop: 1 },

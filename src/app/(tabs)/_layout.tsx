@@ -1,5 +1,5 @@
 /**
- * 하단 탭: 가계부(지출 ↔ 수입, 다시 누르면 전환 / 일정 화면) / 계획 / 통계.
+ * 하단 탭: 가계부(다시 누를 때마다 지출 → 수입 → 일정) / 계획 / 통계.
  */
 import { Tabs } from 'expo-router';
 import { Text, type ColorValue } from 'react-native';

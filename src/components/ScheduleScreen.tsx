@@ -1,5 +1,5 @@
 /**
- * 일정 화면 (가계부 탭에서 제목을 누르면 전환, 하단 탭바 없음): 화면에 꽉 찬 월 달력에
+ * 일정 화면 (가계부 탭을 다시 누르면 지출 → 수입 → 일정 순서로 전환): 월 달력에
  * 그날 일정(시간 투두)과 체크한 할 일('☑')을 시 순서로 보여준다.
  * 날짜를 누르면 시트에 오전 | 오후 시간 칸이 나오고, 칸을 눌러 그 시간에 할 일을 넣는다.
  * 오른쪽 위 '완료 / 전체'는 그 달 시간 없는 할 일 수이고, 누르면 할 일 목록 화면으로 간다.
@@ -8,8 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getDayColors, getDayHolidays, getDayItems, getDayMarks, getDayMemos, type LedgerItem } from '../db/queries';
+import { getDailyTotals, getDayColors, getDayHolidays, getDayItems, getDayMarks, getDayMemos, type LedgerItem } from '../db/queries';
 import { getScheduleTitlesBetween, getSchedulesOn, type Schedule } from '../db/schedules';
 import { getTodos, getTodosDoneBetween, getTodosDoneOnWithHour, type DoneTodo } from '../db/todos';
 import { useDayDecor } from '../hooks/useDayDecor';
@@ -19,8 +18,8 @@ import { calendarRange } from '../lib/calendar';
 import { useDataVersion } from '../lib/dataVersion';
 import { today as todayFn } from '../lib/date';
 import { getHolidays } from '../lib/holidays';
-import { toggleLedgerScreen } from '../lib/ledgerMode';
 import { log } from '../lib/logger';
+import { formatNumber } from '../lib/money';
 import { mergeDayTitles } from '../lib/schedule';
 import { type Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
@@ -44,6 +43,8 @@ interface MonthView {
   schedules: Record<string, string[]>;
   /** 이 달 시간 없는 할 일: 완료한 수 / 전체 수 */
   todoProgress: { done: number; total: number };
+  /** 이번 달 수입 − 지출 (가계부 화면과 같은 값) */
+  net: number;
 }
 
 /** 날짜 시트 데이터 */
@@ -52,12 +53,15 @@ interface SheetData {
   schedules: Schedule[];
   /** 그날 체크한 할 일 (체크한 시) */
   doneTodos: DoneTodo[];
-  /** 그날 지출·수입 합계 (제외 항목 빼고) */
+  /** 그날 지출·수입 합계 */
   dayTotals: { expense: number; income: number };
 }
 
-/** 제외 안 한 거래 금액 합 */
-const sumIncluded = (items: LedgerItem[]): number => items.filter((i) => !i.excluded).reduce((s, i) => s + i.amount, 0);
+/** 거래 금액 합 */
+const sumAmount = (items: LedgerItem[]): number => items.reduce((s, i) => s + i.amount, 0);
+
+/** 일별 합계 값의 합 */
+const sumValues = (totals: Record<string, number>): number => Object.values(totals).reduce((s, v) => s + v, 0);
 
 /** 상단 아이콘 크기 (가계부 화면과 같게) */
 const ICON_SIZE = 28;
@@ -71,7 +75,6 @@ const nowHour = (): number => new Date().getHours();
 export function ScheduleScreen() {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { bottom } = useSafeAreaInsets();
   const db = useDb();
   const version = useDataVersion();
   const today = todayFn();
@@ -85,6 +88,7 @@ export function ScheduleScreen() {
     holidays: {},
     schedules: {},
     todoProgress: { done: 0, total: 0 },
+    net: 0,
   });
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   const [sheetData, setSheetData] = useState<SheetData | null>(null);
@@ -102,8 +106,10 @@ export function ScheduleScreen() {
       getScheduleTitlesBetween(db, range.from, range.to),
       getTodosDoneBetween(db, range.from, range.to),
       getTodos(db, ym),
+      getDailyTotals(db, 'income', ym),
+      getDailyTotals(db, 'expense', ym),
     ])
-      .then(([marks, colors, memos, custom, schedules, doneTodos, monthTodos]) => {
+      .then(([marks, colors, memos, custom, schedules, doneTodos, monthTodos, income, expense]) => {
         if (!alive) return;
         const autoHolidays = getHolidays(range.from, range.to);
         setView({
@@ -115,6 +121,7 @@ export function ScheduleScreen() {
           holidays: { ...autoHolidays, ...custom },
           schedules: mergeDayTitles(schedules, doneTodos),
           todoProgress: { done: monthTodos.filter((t) => t.done_date).length, total: monthTodos.length },
+          net: sumValues(income) - sumValues(expense),
         });
       })
       .catch((e) => log.error('일정 달력 조회 실패', e));
@@ -138,7 +145,7 @@ export function ScheduleScreen() {
             date: sheetDate,
             schedules,
             doneTodos,
-            dayTotals: { expense: sumIncluded(expense), income: sumIncluded(income) },
+            dayTotals: { expense: sumAmount(expense), income: sumAmount(income) },
           });
         }
       })
@@ -157,13 +164,13 @@ export function ScheduleScreen() {
     setSheetDate(date);
   };
 
-  const { marks, colors, memos, autoHolidays, holidays, schedules, todoProgress } = view;
+  const { marks, colors, memos, autoHolidays, holidays, schedules, todoProgress, net } = view;
   const [y, m] = ym.split('-');
   const sheet = sheetData && sheetData.date === sheetDate ? sheetData : null;
 
   return (
     <TabScreen>
-      <TopBar title="일정" onPressTitle={toggleLedgerScreen} titleAccessory={<TodayButton onPress={() => setYm(today.slice(0, 7))} />}>
+      <TopBar title="일정" titleAccessory={<TodayButton onPress={() => setYm(today.slice(0, 7))} />}>
         <Pressable style={styles.iconButton} hitSlop={8} onPress={() => router.push('/settings')} accessibilityLabel="설정">
           <Ionicons name="settings-outline" size={ICON_SIZE - 2} color={theme.colors.headerText} />
         </Pressable>
@@ -180,8 +187,7 @@ export function ScheduleScreen() {
         </Pressable>
       </TopBar>
 
-      {/* 탭바가 없으므로 내비 버튼 영역만큼 아래를 띄운다 */}
-      <View style={[styles.body, { paddingBottom: bottom }]}>
+      <View style={styles.body}>
         <View style={styles.controls}>
           <Pressable style={[styles.pill, styles.arrow]} onPress={() => setYm(shiftYm(ym, -1))}>
             <Text style={styles.pillText}>←</Text>
@@ -205,7 +211,17 @@ export function ScheduleScreen() {
           </Pressable>
         </View>
 
-        <Animated.View {...panHandlers} style={[styles.calendar, calendarStyle]}>
+        {/* 가계부 화면과 같은 줄이라 달력 위치도 같다 */}
+        <View style={styles.subRow}>
+          <Text style={styles.net}>
+            이번 달 수입-지출 :{' '}
+            <Text style={{ color: net < 0 ? theme.colors.expense : theme.colors.income }}>
+              {net < 0 ? '-' : ''}₩{formatNumber(Math.abs(net))}
+            </Text>
+          </Text>
+        </View>
+
+        <Animated.View {...panHandlers} style={calendarStyle}>
           <MonthCalendar
             ym={view.ym}
             totals={{}}
@@ -214,7 +230,6 @@ export function ScheduleScreen() {
             memos={memos}
             holidays={holidays}
             todos={schedules}
-            fill
             today={today}
             selectedDate={sheetDate}
             onPressDay={setSheetDate}
@@ -231,7 +246,6 @@ export function ScheduleScreen() {
         onClose={() => setSheetDate(null)}
         onPressItem={() => undefined}
         onAdd={() => undefined}
-        onToggleExcluded={() => undefined}
         onLongPressItem={() => undefined}
         mark={sheetDate ? marks[sheetDate] : undefined}
         onChangeMark={changeMark}
@@ -282,6 +296,13 @@ const makeStyles = (t: Theme) =>
     },
     arrow: { flex: 1 },
     pillText: { fontSize: 17, color: t.colors.text },
-    // 남은 높이를 달력이 다 쓴다
-    calendar: { flex: 1 },
+    subRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      paddingHorizontal: 12,
+      paddingBottom: 8,
+      backgroundColor: t.colors.bg,
+    },
+    net: { fontSize: 14, color: t.colors.text },
   });

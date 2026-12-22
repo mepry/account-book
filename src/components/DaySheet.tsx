@@ -32,8 +32,6 @@ interface Props {
   onClose: () => void;
   onPressItem: (item: LedgerItem) => void;
   onAdd: (date: string) => void;
-  /** 항목 오른쪽 체크로 통계 제외를 바꾼다 */
-  onToggleExcluded: (item: LedgerItem) => void;
   /** 항목 길게 누르기 (삭제 확인) */
   onLongPressItem: (item: LedgerItem) => void;
   /** 이 날짜의 이모지 (공백으로 이어 붙인 값) */
@@ -56,7 +54,7 @@ interface Props {
   onChangeHoliday: (date: string, name: string | null) => void;
   /** 이 날짜에 체크한 TODO */
   todos: Todo[];
-  /** 일정 모드: 그날 지출·수입 합계 (제외 항목 빼고) */
+  /** 일정 모드: 그날 지출·수입 합계 */
   dayTotals?: { expense: number; income: number };
   /** 일정 모드: 시간 칸 */
   children?: ReactNode;
@@ -97,7 +95,6 @@ export function DaySheet({
   onClose,
   onPressItem,
   onAdd,
-  onToggleExcluded,
   onLongPressItem,
   mark,
   onChangeMark,
@@ -119,7 +116,7 @@ export function DaySheet({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
   const window = useWindowDimensions();
-  const total = items.filter((i) => !i.excluded).reduce((s, i) => s + i.amount, 0);
+  const total = items.reduce((s, i) => s + i.amount, 0);
   const [palette, setPalette] = useState<Palette>(null);
   const [customEmoji, setCustomEmoji] = useState('');
   const [draft, setDraft] = useState<MemoDraft | null>(null);
@@ -403,7 +400,7 @@ export function DaySheet({
             renderItem={({ item }) => (
               <Pressable style={styles.item} onPress={() => leave(() => onPressItem(item))} onLongPress={() => onLongPressItem(item)}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.itemTitle, item.excluded ? styles.excluded : null]} numberOfLines={1}>
+                  <Text style={styles.itemTitle} numberOfLines={1}>
                     {item.title}
                     {item.detail ? <Text style={styles.detail}> · {item.detail}</Text> : null}
                     {item.kind === 'installment_part' ? (
@@ -429,18 +426,7 @@ export function DaySheet({
                     </Text>
                   ) : null}
                 </View>
-                <Text style={[styles.amount, item.excluded ? styles.excluded : null]}>{formatWon(item.amount)}</Text>
-                <Pressable
-                  style={styles.check}
-                  hitSlop={10}
-                  onPress={() => onToggleExcluded(item)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: !!item.excluded }}
-                  accessibilityLabel="통계 제외"
-                >
-                  <Text style={[styles.checkBox, item.excluded ? styles.checkOn : null]}>{item.excluded ? '☑' : '☐'}</Text>
-                  <Text style={styles.checkLabel}>제외</Text>
-                </Pressable>
+                <Text style={styles.amount}>{formatWon(item.amount)}</Text>
               </Pressable>
             )}
           />
@@ -587,11 +573,6 @@ const makeStyles = (t: Theme) =>
     meta: { fontSize: 12, color: t.colors.subText, marginTop: 2 },
     tags: { fontSize: 12, color: t.colors.saturday, marginTop: 2 },
     amount: { fontSize: 16, fontWeight: '600', color: t.colors.text, marginLeft: 12 },
-    excluded: { color: t.colors.muted, textDecorationLine: 'line-through' },
-    check: { alignItems: 'center', marginLeft: 12, minWidth: 32 },
-    checkBox: { fontSize: 22, color: t.colors.muted },
-    checkOn: { color: t.colors.text },
-    checkLabel: { fontSize: 10, color: t.colors.subText },
     addButton: { margin: 16, marginBottom: 0, padding: 12, borderRadius: t.radius, backgroundColor: t.colors.surface },
     addText: { textAlign: 'center', fontSize: 15, color: t.colors.text },
   });

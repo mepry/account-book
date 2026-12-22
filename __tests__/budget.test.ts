@@ -28,7 +28,6 @@ const tx = (over: Partial<TxInput>): TxInput => ({
   categoryId: null,
   paymentMethodId: null,
   installmentMonths: 1,
-  excluded: false,
   tags: [],
   ...over,
 });
@@ -40,8 +39,8 @@ beforeEach(async () => {
   cat = Object.fromEntries(rows.map((r) => [r.name, r.id]));
 });
 
-test('사용액: 제외 항목 포함, 할부 분할 건 제외, 대분류는 소분류 포함', async () => {
-  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500, excluded: true }));
+test('사용액: 할부 분할 건 제외, 대분류는 소분류 포함', async () => {
+  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500 }));
   await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 3000 }));
   await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 99999, date: '2026-10-31' })); // 다른 달
   await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 120000, installmentMonths: 3 })); // 할부
@@ -90,7 +89,7 @@ test('지난 고정지출 가져오기: 가장 최근 달에서, 이미 있는 �
 
 test('카테고리를 지우면 그 항목도 지워진다', async () => {
   await saveBudgetItem(db, { ym: '2026-11', kind: 'fixed', categoryId: cat['택시'], amount: 1 });
-  await deleteCategory(db, cat['택시']);
+  await deleteCategory(db, cat['택시'], null);
   expect(await getBudgetItems(db, '2026-11')).toEqual([]);
 });
 
@@ -126,22 +125,22 @@ test('통계: 하위카테고리별·결제수단별 합계와 조각 상세 필
   await saveTransaction(db, tx({ categoryId: null, amount: 1000 }));
   await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 90000, installmentMonths: 3, paymentMethodId: card!.id }));
 
-  const minors = await getMinorCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', true);
+  const minors = await getMinorCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(minors.map((m) => [m.name, m.total])).toEqual([
     ['문화생활비 > 영화/공연', 30000], // 할부는 이번 달 분할 건
     ['식비 > 배달', 20000],
     ['식비', 5000],
     ['미분류', 1000],
   ]);
-  const pays = await getPaymentTotals(db, 'expense', '2026-11-01', '2026-11-30', true);
+  const pays = await getPaymentTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(pays.map((p) => [p.name, p.total])).toEqual([
     ['카드', 50000],
     ['결제수단 없음', 6000],
   ]);
   // 조각 상세: 대분류에 바로 붙은 내역만 / 결제수단 없는 내역만
-  const exact = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30', true, { exactCategoryId: cat['식비'] });
+  const exact = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30', { exactCategoryId: cat['식비'] });
   expect(exact.map((i) => i.amount)).toEqual([5000]);
-  const none = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30', true, {
+  const none = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30', {
     paymentMethodId: NO_PAYMENT_METHOD,
   });
   expect(none.map((i) => i.amount).sort((a, b) => a - b)).toEqual([1000, 5000]);
@@ -149,7 +148,7 @@ test('통계: 하위카테고리별·결제수단별 합계와 조각 상세 필
 
 test('예산 항목 지출 목록: 합계가 사용액과 같다 (소분류 포함, 따로 항목 있는 소분류·할부 분할·다른 달 제외)', async () => {
   await saveTransaction(db, tx({ categoryId: cat['택시'], amount: 8000, title: '택시' }));
-  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500, title: '버스', date: '2026-11-02', excluded: true }));
+  await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500, title: '버스', date: '2026-11-02' }));
   await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 3000, title: '주차', date: '2026-11-05' }));
   await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 99999, date: '2026-10-31' }));
   await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 30000, installmentMonths: 3 }));
@@ -166,7 +165,7 @@ test('예산 항목 지출 목록: 합계가 사용액과 같다 (소분류 포�
 test('예산 없는 지출: 대분류별 0원 항목, 잡힌 지출·할부 분할·다른 달 제외, 미분류는 따로', async () => {
   await saveTransaction(db, tx({ categoryId: cat['택시'], amount: 8000 })); // 소분류 예산 있음 → 빠짐
   await saveTransaction(db, tx({ categoryId: cat['대중교통'], amount: 1500 })); // 교통비 묶음
-  await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 500, excluded: true })); // 제외 항목도 포함
+  await saveTransaction(db, tx({ categoryId: cat['교통비'], amount: 500 }));
   await saveTransaction(db, tx({ categoryId: cat['식비'], amount: 12000 })); // 대분류 예산 있음 → 빠짐
   await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 30000 })); // 문화생활비 묶음
   await saveTransaction(db, tx({ categoryId: cat['영화/공연'], amount: 90000, installmentMonths: 3 })); // 할부 → 빠짐

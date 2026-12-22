@@ -122,8 +122,6 @@ export function TransactionForm({ type, target, onClose }: Props) {
   const [titleFocused, setTitleFocused] = useState(false);
   const [titleSuggestions, setTitleSuggestions] = useState<string[]>([]);
   const [months, setMonths] = useState(1);
-  /** 폼에는 체크박스가 없고, 카테고리 기본 제외 반영·수정 시 기존 값 보존용으로만 쓴다 */
-  const [excluded, setExcluded] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [tagEditing, setTagEditing] = useState(false);
@@ -164,7 +162,6 @@ export function TransactionForm({ type, target, onClose }: Props) {
         setMinorId(null);
         setPaymentId(pays[0]?.id ?? null);
         setMonths(1);
-        setExcluded(false);
         setTags([]);
         return;
       }
@@ -190,7 +187,6 @@ export function TransactionForm({ type, target, onClose }: Props) {
       setMinorId(cat && cat.parent_id !== null ? cat.id : null);
       setPaymentId(tx.paymentMethodId);
       setMonths(tx.installmentMonths);
-      setExcluded(tx.excluded);
       setTags(tx.tags);
     })().catch((e) => log.error('폼 초기화 실패', e));
     return () => {
@@ -258,14 +254,10 @@ export function TransactionForm({ type, target, onClose }: Props) {
     if (!c) {
       setMajorId(null);
       setMinorId(null);
-      applyCategoryDefault(null, null);
       return;
     }
-    const major = c.parent_id ?? c.id;
-    const minor = c.parent_id !== null ? c.id : null;
-    setMajorId(major);
-    setMinorId(minor);
-    applyCategoryDefault(major, minor);
+    setMajorId(c.parent_id ?? c.id);
+    setMinorId(c.parent_id !== null ? c.id : null);
   };
 
   // 태그 자동완성
@@ -280,13 +272,6 @@ export function TransactionForm({ type, target, onClose }: Props) {
       alive = false;
     };
   }, [db, tagInput, tags]);
-
-  /** 카테고리 변경 시 새 입력이면 "기본 제외" 설정을 반영한다. */
-  const applyCategoryDefault = (major: number | null, minor: number | null): void => {
-    if (editId !== undefined) return;
-    const flag = [minor, major].some((id) => id !== null && byId.get(id)?.default_excluded === 1);
-    setExcluded(flag);
-  };
 
   const addTag = (raw: string): void => {
     const names = raw
@@ -364,7 +349,6 @@ export function TransactionForm({ type, target, onClose }: Props) {
           categoryId: minorId ?? majorId,
           paymentMethodId: paymentId,
           installmentMonths: type === 'expense' ? months : 1,
-          excluded,
           tags: pending,
         },
         editId,

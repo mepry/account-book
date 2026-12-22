@@ -1,10 +1,19 @@
 /**
  * 설정 화면 카테고리 추가·이름 바꾸기·삭제 레이어.
- * 삭제하면 거래는 지우지 않고 한 단계 위로 옮긴다 (소분류 → 대분류, 대분류 → 미분류). 몇 건인지 먼저 확인받는다.
+ * 삭제할 때 그 카테고리(대분류면 하위 소분류 포함)로 입력된 거래가 있으면, 거래를 옮길 카테고리(또는 미분류)를 고른 뒤 확인받는다.
  */
 import { useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { addCategory, countCategoryUsage, deleteCategory, renameCategory, type Category, type TxType } from '../db/queries';
+import {
+  addCategory,
+  countCategoryUsage,
+  deleteCategory,
+  getCategories,
+  renameCategory,
+  type Category,
+  type TxType,
+} from '../db/queries';
+import { CategoryTreePicker } from './CategoryTreePicker';
 import { useDb } from '../hooks/useDb';
 import { bumpDataVersion } from '../lib/dataVersion';
 import { log } from '../lib/logger';
@@ -47,6 +56,8 @@ function Body({ target, onClose }: { target: CategoryEditTarget; onClose: () => 
   const db = useDb();
   const [name, setName] = useState(target.mode === 'edit' ? target.category.name : '');
   const [error, setError] = useState<string | null>(null);
+  /** 삭제할 카테고리의 거래를 옮길 곳 고르기 (열려 있을 때만 값이 있음) */
+  const [moveFrom, setMoveFrom] = useState<{ used: number; categories: Category[] } | null>(null);
 
   const title =
     target.mode === 'add'
@@ -69,39 +80,54 @@ function Body({ target, onClose }: { target: CategoryEditTarget; onClose: () => 
     }
   };
 
-  /** 쓰인 건수와 거래가 옮겨갈 곳을 알려 주고 삭제한다. */
+  /** 삭제를 실행하고 닫는다. */
+  const runDelete = (id: number, moveToId: number | null): void => {
+    deleteCategory(db, id, moveToId)
+      .then(() => {
+        bumpDataVersion();
+        onClose();
+      })
+      .catch((e) => {
+        log.error('카테고리 삭제 실패', e);
+        setError(e instanceof Error ? e.message : String(e));
+      });
+  };
+
+  /** 쓰인 거래가 없으면 바로 확인받고, 있으면 옮길 카테고리부터 고르게 한다. */
   const remove = async (): Promise<void> => {
     if (target.mode !== 'edit') return;
-    const { category, parent, childCount } = target;
+    const { category, childCount } = target;
     try {
       const used = await countCategoryUsage(db, category.id);
-      const moveTo = parent ? `'${parent.name}'` : "'미분류'";
-      const lines = [
-        childCount > 0 ? `하위 소분류 ${childCount}개도 같이 삭제됩니다.` : null,
-        used > 0 ? `이 카테고리로 입력된 내역 ${formatNumber(used)}건은 ${moveTo}(으)로 옮겨집니다.` : '이 카테고리로 입력된 내역은 없습니다.',
-      ].filter(Boolean);
-      Alert.alert(`'${category.name}' 삭제`, lines.join('\n'), [
+      if (used > 0) {
+        setMoveFrom({ used, categories: await getCategories(db, category.type) });
+        return;
+      }
+      Alert.alert(`'${category.name}' 삭제`, childCount > 0 ? `하위 소분류 ${childCount}개도 같이 삭제됩니다.` : undefined, [
         { text: '취소', style: 'cancel' },
-        {
-          text: '삭제',
-          style: 'destructive',
-          onPress: () => {
-            deleteCategory(db, category.id)
-              .then(() => {
-                bumpDataVersion();
-                onClose();
-              })
-              .catch((e) => {
-                log.error('카테고리 삭제 실패', e);
-                setError(e instanceof Error ? e.message : String(e));
-              });
-          },
-        },
+        { text: '삭제', style: 'destructive', onPress: () => runDelete(category.id, null) },
       ]);
     } catch (e) {
       log.error('카테고리 사용 건수 조회 실패', e);
       setError(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  /** 옮길 곳을 고르면 최종 확인 후 삭제한다. */
+  const confirmMove = (moveToId: number | null): void => {
+    if (target.mode !== 'edit' || !moveFrom) return;
+    const { category, childCount } = target;
+    const to = moveToId !== null ? moveFrom.categories.find((c) => c.id === moveToId) : undefined;
+    const toParent = to?.parent_id != null ? moveFrom.categories.find((c) => c.id === to.parent_id) : undefined;
+    const toName = to ? `${toParent ? `${toParent.name} > ` : ''}${to.name}` : '미분류';
+    const lines = [
+      childCount > 0 ? `하위 소분류 ${childCount}개도 같이 삭제됩니다.` : null,
+      `내역 ${formatNumber(moveFrom.used)}건을 '${toName}'(으)로 옮깁니다.`,
+    ].filter(Boolean);
+    Alert.alert(`'${category.name}' 삭제`, lines.join('\n'), [
+      { text: '취소', style: 'cancel' },
+      { text: '삭제', style: 'destructive', onPress: () => runDelete(category.id, moveToId) },
+    ]);
   };
 
   return (
@@ -136,6 +162,20 @@ function Body({ target, onClose }: { target: CategoryEditTarget; onClose: () => 
           </Pressable>
         </View>
       </View>
+      {target.mode === 'edit' && moveFrom ? (
+        <CategoryTreePicker
+          visible
+          title={`'${target.category.name}' 내역 ${formatNumber(moveFrom.used)}건 옮길 곳`}
+          categories={moveFrom.categories}
+          selected={target.parent?.id ?? null}
+          allLabel="미분류"
+          disabledIds={moveFrom.categories
+            .filter((c) => c.id === target.category.id || c.parent_id === target.category.id)
+            .map((c) => c.id)}
+          onSelect={confirmMove}
+          onClose={() => setMoveFrom(null)}
+        />
+      ) : null}
     </>
   );
 }

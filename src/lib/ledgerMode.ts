@@ -1,7 +1,6 @@
 /**
  * 가계부 탭 상태 (전역 저장소: 탭 바 이름·아이콘과 화면이 같이 본다).
- * - 화면: 가계부 / 일정 — 상단 제목 옆 ▾ 버튼으로 바꾼다.
- * - 모드: 가계부 화면에서 같은 탭을 다시 누를 때마다 지출 ↔ 수입.
+ * 같은 탭을 다시 누를 때마다 지출 → 수입 → 일정 → 지출 … 순서로 바뀐다.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -31,15 +30,16 @@ const subscribe = (l: () => void): (() => void) => {
   return () => listeners.delete(l);
 };
 
-/** 지출 ↔ 수입을 바꾼다. */
+/** 다음 화면으로: 지출 → 수입 → 일정 → 지출 */
 export function cycleLedgerMode(): void {
-  mode = mode === 'expense' ? 'income' : 'expense';
-  emit();
-}
-
-/** 가계부 ↔ 일정 화면을 바꾼다. */
-export function toggleLedgerScreen(): void {
-  screen = screen === 'ledger' ? 'schedule' : 'ledger';
+  if (screen === 'schedule') {
+    screen = 'ledger';
+    mode = 'expense';
+  } else if (mode === 'expense') {
+    mode = 'income';
+  } else {
+    screen = 'schedule';
+  }
   emit();
 }
 

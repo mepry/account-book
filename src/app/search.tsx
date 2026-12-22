@@ -141,7 +141,7 @@ export default function SearchScreen() {
   };
 
   const items = result.items;
-  const total = items.filter((i) => !i.excluded).reduce((s, i) => s + i.amount, 0);
+  const total = items.reduce((s, i) => s + i.amount, 0);
 
   return (
     <View style={styles.screen}>
@@ -207,7 +207,6 @@ export default function SearchScreen() {
       {result.active ? (
         <Text style={styles.summary}>
           {items.length >= 300 ? '300건 이상' : `${items.length}건`} · 합계 {formatWon(total)}
-          {items.some((i) => i.excluded) ? ' (제외 항목 빼고)' : ''}
         </Text>
       ) : null}
       <FlatList
@@ -228,7 +227,7 @@ export default function SearchScreen() {
                 {item.date} {item.time}
                 {item.installment_months >= 2 ? `  ·  ${item.installment_months}개월 할부` : ''}
               </Text>
-              <Text style={[styles.title, item.excluded ? styles.excluded : null]} numberOfLines={1}>
+              <Text style={styles.title} numberOfLines={1}>
                 {item.title || '(내역 없음)'}
                 {item.detail ? <Text style={styles.sub}> · {item.detail}</Text> : null}
               </Text>
@@ -247,7 +246,7 @@ export default function SearchScreen() {
                 </Text>
               ) : null}
             </View>
-            <Text style={[styles.amount, item.excluded ? styles.excluded : null]}>{formatWon(item.amount)}</Text>
+            <Text style={styles.amount}>{formatWon(item.amount)}</Text>
           </Pressable>
         )}
       />
@@ -345,5 +344,4 @@ const makeStyles = (t: Theme) =>
     sub: { fontSize: 12, color: t.colors.subText, marginTop: 2 },
     tags: { fontSize: 12, color: t.colors.saturday, marginTop: 2 },
     amount: { fontSize: 16, fontWeight: '600', color: t.colors.text, marginLeft: 12 },
-    excluded: { color: t.colors.muted, textDecorationLine: 'line-through' },
   });

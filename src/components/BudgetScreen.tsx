@@ -113,13 +113,13 @@ export function BudgetView({ ym, header }: { ym: string; header?: ReactNode }) {
   useEffect(() => {
     let alive = true;
     Promise.all([
-      getMonthInstallments(db, 'expense', ym, true),
+      getMonthInstallments(db, 'expense', ym),
       getBudgetItems(db, ym),
       getCategories(db, 'expense'),
       findPreviousBudgetMonth(db, ym, 'fixed'),
       findPreviousBudgetMonth(db, ym, 'budget'),
-      // 이번 달 수입 (지출·수입 탭 기본값과 같이 통계 제외 항목은 뺀다)
-      getDailyTotals(db, 'income', ym, false),
+      // 이번 달 수입
+      getDailyTotals(db, 'income', ym),
       getUnbudgetedItems(db, ym),
     ])
       .then(([installments, items, cats, prevFixed, prevBudget, incomeByDay, unbudgeted]) => {

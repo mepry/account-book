@@ -1,11 +1,10 @@
 /**
  * 월 달력. 칸마다 날짜, 날짜 이모지, 일 합계를 보여준다.
  * todos를 넘기면 '일정' 달력: 합계 자리에 그날 일정 제목 (칸 높이에 들어가는 만큼, 넘치면 마지막 줄에 +n).
- * fill을 켜면 부모 높이를 꽉 채우도록 칸 높이를 늘린다 (일정 화면).
  * 공휴일(자동 + 직접 지정)은 일요일처럼 빨간 숫자, 메모가 있는 날은 칸 오른쪽 위에 빨간 삼각형.
  * 날짜 탭 → onPressDay, 길게 누르기 → onLongPressDay.
  */
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { buildWeeks } from '../lib/calendar';
 import { MAX_MARKS, parseMarks } from '../lib/dayMarks';
@@ -29,8 +28,6 @@ interface Props {
   holidays: Record<string, string>;
   /** 일정 모드: 날짜별 일정 제목 (넘기면 금액 대신 일정을 보여준다) */
   todos?: Record<string, string[]>;
-  /** 부모 높이를 꽉 채운다 (부모가 높이를 정해 줘야 함) */
-  fill?: boolean;
   today: string;
   selectedDate: string | null;
   onPressDay: (date: string) => void;
@@ -56,7 +53,6 @@ function MonthCalendarImpl({
   memos,
   holidays,
   todos,
-  fill = false,
   today,
   selectedDate,
   onPressDay,
@@ -66,19 +62,12 @@ function MonthCalendarImpl({
   const styles = useStyles(makeStyles);
   const weeks = useMemo(() => buildWeeks(ym), [ym]);
   const circle = theme.todayShape === 'circle';
-  /** fill일 때 주 줄들이 쓸 수 있는 높이 */
-  const [bodyHeight, setBodyHeight] = useState(0);
-  // 격자 없는 테마는 칸 위아래 margin 1씩, 격자 테마는 아래 테두리 한 줄을 뺀다
-  const rowExtra = theme.calendarGrid ? StyleSheet.hairlineWidth : 2;
-  const cellHeight =
-    fill && bodyHeight > 0
-      ? Math.max(DEFAULT_CELL_HEIGHT, Math.floor(bodyHeight / weeks.length - rowExtra))
-      : DEFAULT_CELL_HEIGHT;
+  const cellHeight = DEFAULT_CELL_HEIGHT;
   /** 칸에 이름을 보여주는 일정 수 (나머지는 마지막 줄에 +n) */
   const todoLines = Math.max(1, Math.floor((cellHeight - CELL_TOP) / TODO_LINE_HEIGHT));
 
   return (
-    <View style={[styles.wrap, fill && styles.fill]}>
+    <View style={styles.wrap}>
       <View style={[styles.row, styles.headerRow]}>
         {WEEKDAYS.map((w, i) => (
           <Text key={w} style={[styles.weekday, { color: dayColor(theme, i) }]}>
@@ -87,10 +76,7 @@ function MonthCalendarImpl({
         ))}
       </View>
 
-      <View
-        style={fill ? styles.fill : null}
-        onLayout={fill ? (e) => setBodyHeight(e.nativeEvent.layout.height) : undefined}
-      >
+      <View>
         {weeks.map((week) => (
           <View key={week[0].date} style={styles.row}>
             {week.map((c) => {
@@ -192,7 +178,6 @@ const makeStyles = (t: Theme) => {
   return StyleSheet.create({
     // 격자 없는 테마는 칸 사이 여백으로 카드처럼 보이게 한다
     wrap: t.calendarGrid ? {} : { paddingHorizontal: 4, paddingBottom: 6 },
-    fill: { flex: 1 },
     row: {
       flexDirection: 'row',
       borderBottomWidth: line,

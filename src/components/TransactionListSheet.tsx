@@ -52,7 +52,7 @@ export function TransactionListSheet({ visible, title, sub, items, onClose, onPr
           {(items ?? []).map((it) => (
             <Pressable
               key={it.id}
-              style={[styles.row, it.excluded ? styles.excluded : null]}
+              style={styles.row}
               onPress={() => onPressItem(it.edit_id)}
               onLongPress={() => onLongPressItem(it)}
             >
@@ -65,7 +65,6 @@ export function TransactionListSheet({ visible, title, sub, items, onClose, onPr
                   {[
                     it.category,
                     it.installment_seq ? `할부 ${it.installment_seq}/${it.installment_months}` : null,
-                    it.excluded ? '제외' : null,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -99,7 +98,6 @@ const makeStyles = (t: Theme) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: t.colors.border,
     },
-    excluded: { opacity: 0.5 },
     rowDate: { width: 42, fontSize: 13, color: t.colors.subText },
     rowName: { fontSize: 15, color: t.colors.text },
     rowSub: { fontSize: 12, color: t.colors.subText, marginTop: 2 },

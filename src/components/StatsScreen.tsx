@@ -1,6 +1,6 @@
 /**
  * 통계 화면: 필터(카테고리·결제수단·검색어, 화면 전체에 적용), 기간(기본 이번 달, 버튼 → 월별/연별/사용자 지정),
- * 지출/수입, 제외 포함 토글,
+ * 지출/수입,
  * 카테고리 도넛 차트(캡션 xx%, 누르면 상세 레이어) → 지출(수입)내역별 합계(헤더로 정렬)
  * (내역 누르면 그 내역 거래 목록, 길게 누르면 전체 이름)
  * → 최근 12개월 막대 차트(대분류 1·2·3위·etc 색으로 쌓음, 막대 누르면 그 달 카테고리별 레이어,
@@ -125,7 +125,6 @@ export function StatsScreen() {
   const [customFrom, setCustomFrom] = useState(`${today.slice(0, 7)}-01`);
   const [customTo, setCustomTo] = useState(today);
   const [dateEdit, setDateEdit] = useState<'from' | 'to' | null>(null);
-  const [includeExcluded, setIncludeExcluded] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const [detail, setDetail] = useState<CategoryDetailTarget | null>(null);
   const [form, setForm] = useState<FormTarget | null>(null);
@@ -219,12 +218,12 @@ export function StatsScreen() {
     Promise.all([
       // 기간 안에 내역이 있으면 0원(0%)이어도 차트에 나온다
       Promise.all([
-        getCategoryTotals(db, type, from, to, includeExcluded, filter),
-        getMinorCategoryTotals(db, type, from, to, includeExcluded, filter),
-        getPaymentTotals(db, type, from, to, includeExcluded, filter),
+        getCategoryTotals(db, type, from, to, filter),
+        getMinorCategoryTotals(db, type, from, to, filter),
+        getPaymentTotals(db, type, from, to, filter),
       ]),
-      getMonthlyCategoryTotals(db, type, months12[0], months12[11], includeExcluded, filter),
-      getTitleTotals(db, type, from, to, includeExcluded, filter),
+      getMonthlyCategoryTotals(db, type, months12[0], months12[11], filter),
+      getTitleTotals(db, type, from, to, filter),
     ])
       .then(([[category, minor, payment], m, t]) => {
         if (!alive) return;
@@ -236,18 +235,18 @@ export function StatsScreen() {
     return () => {
       alive = false;
     };
-  }, [db, type, from, to, includeExcluded, months12, filter, version]);
+  }, [db, type, from, to, months12, filter, version]);
 
-  // 기간 수입 − 지출: 지출/수입 선택·필터와 상관없이 기간 전체 (제외 항목 토글은 따른다)
+  // 기간 수입 − 지출: 지출/수입 선택·필터와 상관없이 기간 전체
   useEffect(() => {
     let alive = true;
-    Promise.all([getPeriodTotal(db, 'income', from, to, includeExcluded), getPeriodTotal(db, 'expense', from, to, includeExcluded)])
+    Promise.all([getPeriodTotal(db, 'income', from, to), getPeriodTotal(db, 'expense', from, to)])
       .then(([income, expense]) => alive && setNet({ income, expense }))
       .catch((e) => log.error('기간 수입·지출 조회 실패', e));
     return () => {
       alive = false;
     };
-  }, [db, from, to, includeExcluded, version]);
+  }, [db, from, to, version]);
 
   const cats = pieRows[pieMode];
   // 하위카테고리·결제수단은 조각이 많아질 수 있어 큰 것 몇 개만 따로, 나머지는 "그 외"로 묶는다
@@ -341,7 +340,7 @@ export function StatsScreen() {
   const monthValues = months12.map((ym) => ranks[ym]?.total ?? 0);
   const titlesTotal = titles.reduce((s, t) => s + t.total, 0);
   // 기간·필터가 바뀌면 내역 목록을 처음 개수로 되돌리기 위한 key (정렬도 기본으로)
-  const listKey = `${type}|${from}|${to}|${includeExcluded}|${JSON.stringify(filter)}`;
+  const listKey = `${type}|${from}|${to}|${JSON.stringify(filter)}`;
 
   /** TODAY: 오늘이 있는 달로 이동 (연별이면 올해, 사용자 지정이면 월별로 바꿔서). */
   const goToday = (): void => {
@@ -406,15 +405,6 @@ export function StatsScreen() {
             </Pressable>
           ) : null}
         </View>
-
-        <Pressable
-          style={styles.toggle}
-          onPress={() => setIncludeExcluded(!includeExcluded)}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: includeExcluded }}
-        >
-          <Text style={styles.toggleText}>{includeExcluded ? '☑' : '☐'} 제외 항목 포함</Text>
-        </Pressable>
 
         {/* 원형 차트: 카테고리 / 하위카테고리 / 결제수단별 */}
         <Text style={styles.section}>{PIE_MODES.find((m) => m.value === pieMode)?.label}별</Text>
@@ -533,10 +523,7 @@ export function StatsScreen() {
         {/* 기간 수입 − 지출 */}
         <Text style={styles.section}>기간 수입 − 지출</Text>
         <View style={styles.netBox}>
-          <Text style={styles.netPeriod}>
-            {label}
-            {includeExcluded ? ' · 제외 항목 포함' : ''}
-          </Text>
+          <Text style={styles.netPeriod}>{label}</Text>
           <View style={styles.netRow}>
             <Text style={styles.netLabel}>수입</Text>
             <Text style={[styles.netValue, { color: theme.colors.income }]}>{formatWon(net.income)}</Text>
@@ -607,7 +594,6 @@ export function StatsScreen() {
         type={type}
         from={from}
         to={to}
-        includeExcluded={includeExcluded}
         filter={filter}
         onClose={() => setDetail(null)}
         onPressItem={(id) => setForm({ mode: 'edit', id })}
@@ -617,7 +603,6 @@ export function StatsScreen() {
         // 수정 폼이 열려 있는 동안은 내려 두어 두 모달이 겹치지 않게 한다
         ym={form ? null : barYm}
         type={type}
-        includeExcluded={includeExcluded}
         filter={filter}
         onClose={() => setBarYm(null)}
         onPressItem={(id) => setForm({ mode: 'edit', id })}
@@ -732,8 +717,6 @@ const makeStyles = (t: Theme) =>
     period: { flexDirection: 'row', alignItems: 'center', gap: 2 },
     periodButton: { paddingHorizontal: 6, paddingVertical: 6 },
     periodText: { fontSize: 16, fontWeight: '600', color: t.colors.headerText },
-    toggle: { paddingHorizontal: 12, paddingVertical: 10 },
-    toggleText: { fontSize: 14, color: t.colors.text },
     section: { fontSize: 17, fontWeight: '700', color: t.colors.text, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 10 },
     netBox: { marginHorizontal: 12, marginBottom: 24, padding: 14, borderRadius: t.radius, backgroundColor: t.colors.surface, gap: 8 },
     netPeriod: { fontSize: 12, color: t.colors.subText },

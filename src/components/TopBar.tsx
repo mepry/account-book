@@ -24,37 +24,25 @@ export function TabScreen({ children }: { children: ReactNode }) {
 /**
  * 제목 + 제목 옆 버튼(선택) + 오른쪽 액션 버튼(선택) 상단바.
  * @param title 제목
- * @param onPressTitle 넘기면 제목을 누를 수 있게 한다 (화면 전환)
  * @param titleAccessory 제목 바로 옆에 놓을 것 (자리가 고정됨)
  * @param children 오른쪽에 놓을 버튼들
  */
 export function TopBar({
   title,
-  onPressTitle,
   titleAccessory,
   children,
 }: {
   title: string;
-  onPressTitle?: () => void;
   titleAccessory?: ReactNode;
   children?: ReactNode;
 }) {
   const styles = useStyles(makeStyles);
-  const titleText = (
-    <Text style={styles.title} numberOfLines={1}>
-      {title}
-    </Text>
-  );
   return (
     <View style={styles.bar}>
       <View style={styles.left}>
-        {onPressTitle ? (
-          <Pressable style={styles.titleButton} hitSlop={8} onPress={onPressTitle} accessibilityLabel={`${title} 화면 바꾸기`}>
-            {titleText}
-          </Pressable>
-        ) : (
-          titleText
-        )}
+        <Text style={styles.title} numberOfLines={1}>
+          {title}
+        </Text>
         {titleAccessory}
       </View>
       {children}
@@ -90,6 +78,5 @@ const makeStyles = (t: Theme) =>
     },
     // 제목 쪽이 남는 폭을 차지해 오른쪽 버튼을 끝으로 민다
     left: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-    titleButton: { flexShrink: 1 },
     title: { flexShrink: 1, color: t.colors.headerText, fontSize: 22, fontWeight: '700' },
   });

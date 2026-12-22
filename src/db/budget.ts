@@ -16,7 +16,7 @@ export interface BudgetItem {
   category: string;
   /** 계획 금액 */
   amount: number;
-  /** 그 달 실제 사용액 (통계 제외 항목 포함, 할부 분할 건 제외) */
+  /** 그 달 실제 사용액 (할부 분할 건 제외) */
   spent: number;
   /** 저장된 항목이 아니라, 예산이 없는 지출을 예산 0원처럼 보여 주는 항목 (getUnbudgetedItems) */
   virtual?: boolean;
@@ -52,7 +52,7 @@ export async function getBudgetItems(db: SqlDb, ym: string): Promise<BudgetItem[
 /**
  * 그 달 고정지출·예산 어디에도 잡히지 않은 지출을 대분류별로 묶어, 예산 0원 항목처럼 돌려준다 (저장하지 않음).
  * 소분류에 항목이 있으면 그 소분류만, 대분류에 항목이 있으면 그 대분류 전체가 이미 잡힌 것으로 본다 (getBudgetItems와 같은 규칙).
- * 카테고리가 없거나 지워진 지출은 '미분류' 하나로. 사용액 기준은 getBudgetItems와 같다 (제외 항목 포함, 할부 분할 건 제외).
+ * 카테고리가 없거나 지워진 지출은 '미분류' 하나로. 사용액 기준은 getBudgetItems와 같다 (할부 분할 건 제외).
  * @param db DB
  * @param ym YYYY-MM
  */
@@ -93,7 +93,7 @@ export async function getBudgetItemTransactions(db: SqlDb, item: Pick<BudgetItem
     // 미분류 가상 항목: 카테고리가 없거나 지워진 지출
     return db.all<CategoryItem>(
       `SELECT l.id, COALESCE(l.parent_id, l.id) AS edit_id, l.date, l.title, l.detail, l.amount, NULL AS category,
-              l.installment_months, l.installment_seq, l.excluded
+              l.installment_months, l.installment_seq
        FROM v_ledger l
        WHERE l.type = 'expense' AND l.kind != 'installment_part' AND l.date LIKE ?
          AND (l.category_id IS NULL OR l.category_id NOT IN (SELECT id FROM categories))
@@ -103,7 +103,7 @@ export async function getBudgetItemTransactions(db: SqlDb, item: Pick<BudgetItem
   }
   return db.all<CategoryItem>(
     `SELECT l.id, COALESCE(l.parent_id, l.id) AS edit_id, l.date, l.title, l.detail, l.amount, c.name AS category,
-            l.installment_months, l.installment_seq, l.excluded
+            l.installment_months, l.installment_seq
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
      WHERE l.type = 'expense' AND l.kind != 'installment_part' AND l.date LIKE ?

@@ -39,7 +39,6 @@ import {
   type SearchFilter,
   setDayMark,
   setSetting,
-  setTransactionExcluded,
   type TxInput,
 } from '../src/db/queries';
 import { initSchema } from '../src/db/schema';
@@ -70,7 +69,6 @@ const base: TxInput = {
   categoryId: null,
   paymentMethodId: null,
   installmentMonths: 1,
-  excluded: false,
   tags: ['#뮤지컬', '주연배우', '#주연배우', ' '],
 };
 
@@ -78,12 +76,12 @@ test('일시불 저장 + 태그 정리(# 제거, 빈 값·중복 제거)', async
   const id = await saveTransaction(db, base);
   const tx = await getTransactionForEdit(db, id);
   expect(tx?.tags.sort()).toEqual(['뮤지컬', '주연배우'].sort());
-  expect(await getDailyTotals(db, 'expense', '2026-11', false)).toEqual({ '2026-11-04': 10000 });
+  expect(await getDailyTotals(db, 'expense', '2026-11')).toEqual({ '2026-11-04': 10000 });
 });
 
 test('할부 저장: 총액 행은 합계에서 빠지고 분할 건만 집계', async () => {
   const id = await saveTransaction(db, { ...base, amount: 100000, installmentMonths: 3, date: '2026-01-31' });
-  expect(await getMonthlyTotals(db, 'expense', '2026-01', '2026-03', true)).toEqual({
+  expect(await getMonthlyTotals(db, 'expense', '2026-01', '2026-03')).toEqual({
     '2026-01': 33334,
     '2026-02': 33333,
     '2026-03': 33333,
@@ -92,7 +90,7 @@ test('할부 저장: 총액 행은 합계에서 빠지고 분할 건만 집계',
   expect(feb).toHaveLength(1);
   expect(feb[0]).toMatchObject({ edit_id: id, kind: 'installment_part', installment_seq: 2, tags: expect.any(String) });
   // 태그 통계: 총액 행의 태그가 분할 건 금액에 붙는다
-  const tags = await getTagTotals(db, 'expense', '2026-01-01', '2026-12-31', true, '주연배우');
+  const tags = await getTagTotals(db, 'expense', '2026-01-01', '2026-12-31', '주연배우');
   expect(tags).toEqual([{ name: '주연배우', total: 100000, count: 1 }]);
 });
 
@@ -103,28 +101,28 @@ test('할부 수정: 분할 건 id로 불러와도 총액 행이 열리고, 개�
   expect(tx).toMatchObject({ id, amount: 100000, installmentMonths: 3 });
 
   await saveTransaction(db, { ...tx!, installmentMonths: 2 }, id);
-  expect(await getMonthlyTotals(db, 'expense', '2026-11', '2027-02', true)).toEqual({
+  expect(await getMonthlyTotals(db, 'expense', '2026-11', '2027-02')).toEqual({
     '2026-11': 50000,
     '2026-12': 50000,
   });
 
   // 일시불로 바꾸면 분할 건이 사라진다
   await saveTransaction(db, { ...tx!, installmentMonths: 1 }, id);
-  expect(await getMonthlyTotals(db, 'expense', '2026-11', '2027-02', true)).toEqual({ '2026-11': 100000 });
+  expect(await getMonthlyTotals(db, 'expense', '2026-11', '2027-02')).toEqual({ '2026-11': 100000 });
 });
 
 test('분할 건 삭제 시 할부 전체 삭제', async () => {
   await saveTransaction(db, { ...base, amount: 30000, installmentMonths: 3 });
   const parts = await getDayItems(db, 'expense', '2027-01-04');
   await deleteTransaction(db, parts[0].id);
-  expect(await getMonthlyTotals(db, 'expense', '2026-01', '2027-12', true)).toEqual({});
+  expect(await getMonthlyTotals(db, 'expense', '2026-01', '2027-12')).toEqual({});
 });
 
-test('제외 토글: 제외 항목은 기본 합계에서 빠진다', async () => {
+test('예전 DB에서 excluded = 1이던 거래도 합계에 들어간다', async () => {
   await saveTransaction(db, base);
-  await saveTransaction(db, { ...base, amount: 5000, excluded: true });
-  expect(await getDailyTotals(db, 'expense', '2026-11', false)).toEqual({ '2026-11-04': 10000 });
-  expect(await getDailyTotals(db, 'expense', '2026-11', true)).toEqual({ '2026-11-04': 15000 });
+  const old = await saveTransaction(db, { ...base, amount: 5000 });
+  await db.run('UPDATE transactions SET excluded = 1 WHERE id = ?', [old]);
+  expect(await getDailyTotals(db, 'expense', '2026-11')).toEqual({ '2026-11-04': 15000 });
 });
 
 test('카테고리 통계는 대분류 기준', async () => {
@@ -136,7 +134,7 @@ test('카테고리 통계는 대분류 기준', async () => {
   await saveTransaction(db, { ...base, categoryId: meal.id, amount: 7000 });
   await saveTransaction(db, { ...base, categoryId: food.id, amount: 3000 });
   await saveTransaction(db, { ...base, amount: 1000 });
-  expect(await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', true)).toEqual([
+  expect(await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30')).toEqual([
     { id: food.id, name: '식비', total: 10000, count: 2 },
     { id: null, name: '미분류', total: 1000, count: 1 },
   ]);
@@ -161,7 +159,7 @@ test('혜택 여러 개 저장·수정·불러오기, 수입은 저장 안 함',
     { typeId: custom, amount: 5000 },
   ]);
   // 혜택은 기록만: 합계는 그대로
-  expect(await getDailyTotals(db, 'expense', '2026-11', false)).toEqual({ '2026-11-04': 10000 });
+  expect(await getDailyTotals(db, 'expense', '2026-11')).toEqual({ '2026-11-04': 10000 });
 
   await saveTransaction(db, { ...tx!, benefits: [{ typeId: types[0].id, amount: 100 }] }, id);
   tx = await getTransactionForEdit(db, id);
@@ -181,23 +179,12 @@ test('할부 혜택은 총액 행에 붙고, 분할 건 id로 불러와도 보�
   expect((await getTransactionForEdit(db, parts[0].id))?.benefits).toEqual([{ typeId: kakao.id, amount: 900 }]);
 });
 
-test('setTransactionExcluded: 할부는 모든 회차가 함께 바뀐다', async () => {
-  await saveTransaction(db, { ...base, amount: 30000, installmentMonths: 3 });
-  const parts = await getDayItems(db, 'expense', '2026-12-04');
-  await setTransactionExcluded(db, parts[0].id, true);
-  expect(await getMonthlyTotals(db, 'expense', '2026-01', '2027-12', false)).toEqual({});
-  await setTransactionExcluded(db, parts[0].edit_id, false);
-  expect(Object.keys(await getMonthlyTotals(db, 'expense', '2026-01', '2027-12', false))).toHaveLength(3);
-});
-
 test('initSchema: 기본 카테고리·혜택 종류를 한 번만 넣고, 다시 돌려도 그대로', async () => {
   const count = async (sql: string): Promise<number> => (await db.first<{ n: number }>(sql))?.n ?? 0;
   const before = [await count('SELECT COUNT(*) AS n FROM categories'), await count('SELECT COUNT(*) AS n FROM benefit_types')];
   await initSchema(db);
   expect([await count('SELECT COUNT(*) AS n FROM categories'), await count('SELECT COUNT(*) AS n FROM benefit_types')]).toEqual(before);
   expect(before[1]).toBeGreaterThan(0);
-  const excluded = await db.all<{ name: string }>("SELECT name FROM categories WHERE default_excluded = 1 ORDER BY name");
-  expect(excluded.map((c) => c.name)).toEqual(['교통비', '저축']);
 });
 
 test('일평균 날 수: 지난 달 전체, 이번 달 오늘까지, 미래 달 0', () => {
@@ -283,7 +270,7 @@ test('이번 달 할부금: 회차·남은 금액, 달력·그날 내역에서�
   const parent = await saveTransaction(db, { ...base, amount: 30000, installmentMonths: 3, title: '노트북' });
   await saveTransaction(db, { ...base, date: '2026-12-04', amount: 5000, title: '커피', tags: [] });
 
-  const dec = await getMonthInstallments(db, 'expense', '2026-12', false);
+  const dec = await getMonthInstallments(db, 'expense', '2026-12');
   expect(dec).toHaveLength(1);
   expect(dec[0]).toMatchObject({
     edit_id: parent,
@@ -295,49 +282,40 @@ test('이번 달 할부금: 회차·남은 금액, 달력·그날 내역에서�
     remaining_amount: 10000,
   });
 
-  const jan = await getMonthInstallments(db, 'expense', '2027-01', false);
+  const jan = await getMonthInstallments(db, 'expense', '2027-01');
   expect(jan[0]).toMatchObject({ installment_seq: 3, remaining_amount: 0 });
 
   // 달력 칸: 기본은 분할 건 포함, 옵션 주면 제외
-  expect(await getDailyTotals(db, 'expense', '2026-12', false)).toEqual({ '2026-12-04': 15000 });
-  expect(await getDailyTotals(db, 'expense', '2026-12', false, { skipInstallmentParts: true })).toEqual({
+  expect(await getDailyTotals(db, 'expense', '2026-12')).toEqual({ '2026-12-04': 15000 });
+  expect(await getDailyTotals(db, 'expense', '2026-12', { skipInstallmentParts: true })).toEqual({
     '2026-12-04': 5000,
   });
   const items = await getDayItems(db, 'expense', '2026-12-04', { skipInstallmentParts: true });
   expect(items.map((i) => i.title)).toEqual(['커피']);
-
-  // 제외 처리하면 미포함 조회에서 빠진다
-  await setTransactionExcluded(db, parent, true);
-  expect(await getMonthInstallments(db, 'expense', '2026-12', false)).toHaveLength(0);
-  expect(await getMonthInstallments(db, 'expense', '2026-12', true)).toHaveLength(1);
 });
 
-test('통계: 0원 대분류 포함, 소분류 합계·내역 목록, 제외 항목 빼기', async () => {
+test('통계: 내역 있는 대분류, 소분류 합계·내역 목록', async () => {
   const cats = await getCategories(db, 'expense');
   const top = cats.find((c) => c.parent_id === null && cats.some((x) => x.parent_id === c.id))!;
   const sub = cats.find((c) => c.parent_id === top.id)!;
   await saveTransaction(db, { ...base, categoryId: sub.id, amount: 7000, title: '소분류 건', tags: [] });
   await saveTransaction(db, { ...base, categoryId: top.id, amount: 3000, title: '대분류 건', tags: [] });
-  const ex = await saveTransaction(db, { ...base, categoryId: sub.id, amount: 1000, title: '제외 건', tags: [] });
-  await setTransactionExcluded(db, ex, true);
 
   // 내역이 있는 대분류만 나온다 (전체 대분류를 0%로 채우지 않음)
-  const totals = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', false);
+  const totals = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(totals).toEqual([{ id: top.id, name: top.name, total: 10000, count: 2 }]);
 
-  const subs = await getSubcategoryTotals(db, 'expense', top.id, '2026-11-01', '2026-11-30', false);
+  const subs = await getSubcategoryTotals(db, 'expense', top.id, '2026-11-01', '2026-11-30');
   expect(subs).toEqual([
     { id: sub.id, name: sub.name, total: 7000 },
     { id: top.id, name: top.name, total: 3000 },
   ]);
-  const items = await getCategoryItems(db, 'expense', top.id, '2026-11-01', '2026-11-30', false);
+  const items = await getCategoryItems(db, 'expense', top.id, '2026-11-01', '2026-11-30');
   expect(items.map((i) => i.title).sort()).toEqual(['대분류 건', '소분류 건']);
-  const all = await getCategoryItems(db, 'expense', top.id, '2026-11-01', '2026-11-30', true);
-  expect(all).toHaveLength(3);
 
   // 총 합계(전체): 카테고리 상관없이 모든 내역 (미분류 포함)
   await saveTransaction(db, { ...base, categoryId: null, amount: 500, title: '미분류 건', tags: [] });
-  const everything = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30', false);
+  const everything = await getCategoryItems(db, 'expense', ALL_CATEGORIES, '2026-11-01', '2026-11-30');
   expect(everything.map((i) => i.title).sort()).toEqual(['대분류 건', '미분류 건', '소분류 건']);
 });
 
@@ -352,12 +330,12 @@ test('통계: 내역은 있지만 0원인 대분류도 포함, 필터(카테고�
   // 할부도 태그(총액 행)로 걸러져야 한다
   await saveTransaction(db, { ...base, categoryId: b.id, amount: 20000, installmentMonths: 2, title: '할부', tags: ['#뮤지컬'] });
 
-  const all = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', false);
+  const all = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(all.map((c) => c.id).sort()).toEqual([a.id, b.id, z.id].sort());
   expect(all.find((c) => c.id === z.id)?.total).toBe(0);
 
   // 검색어 필터: 태그로도 걸린다 (앞의 #은 무시)
-  const byTag = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', false, { keyword: '#뮤지컬' });
+  const byTag = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', { keyword: '#뮤지컬' });
   expect(byTag).toEqual(
     expect.arrayContaining([
       { id: a.id, name: a.name, total: 9000, count: 1 },
@@ -366,17 +344,17 @@ test('통계: 내역은 있지만 0원인 대분류도 포함, 필터(카테고�
     ]),
   );
   expect(byTag).toHaveLength(2);
-  const monthly = await getMonthlyTotals(db, 'expense', '2026-11', '2026-12', false, { keyword: '뮤지컬' });
+  const monthly = await getMonthlyTotals(db, 'expense', '2026-11', '2026-12', { keyword: '뮤지컬' });
   expect(monthly).toEqual({ '2026-11': 19000, '2026-12': 10000 });
 
-  const byCat = await getCategoryItems(db, 'expense', b.id, '2026-11-01', '2026-11-30', false, { categoryId: b.id });
+  const byCat = await getCategoryItems(db, 'expense', b.id, '2026-11-01', '2026-11-30', { categoryId: b.id });
   expect(byCat.map((i) => i.title).sort()).toEqual(['B', '할부']);
 
   if (pm) {
-    const byPm = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', false, { paymentMethodId: pm.id });
+    const byPm = await getCategoryTotals(db, 'expense', '2026-11-01', '2026-11-30', { paymentMethodId: pm.id });
     expect(byPm).toEqual([{ id: a.id, name: a.name, total: 9000, count: 1 }]);
   }
-  const tagTotals = await getTagTotals(db, 'expense', '2026-11-01', '2026-11-30', false, '', { categoryId: a.id });
+  const tagTotals = await getTagTotals(db, 'expense', '2026-11-01', '2026-11-30', '', { categoryId: a.id });
   expect(tagTotals).toEqual([{ name: '뮤지컬', total: 9000, count: 1 }]);
 });
 
@@ -391,21 +369,21 @@ test('검색어 필터: 내역·상세·메모·태그 어디에 있어도 걸�
   // 할부 분할 건에는 메모가 없고 총액 행에만 있다
   await saveTransaction(db, { ...base, title: '청소기', detail: '', memo: '올리브영 상품권', amount: 20000, installmentMonths: 2, tags: [] });
 
-  const rows = await getTitleTotals(db, 'expense', from, to, false, { keyword: '올리브영' });
+  const rows = await getTitleTotals(db, 'expense', from, to, { keyword: '올리브영' });
   expect(rows.map((r) => r.name).sort()).toEqual(['선물', '올리브영', '청소기', '카페', '편의점'].sort());
   // 할부: 분할 건 2개 금액 합, 건수는 원거래 1건
   expect(rows.find((r) => r.name === '청소기')).toMatchObject({ name: '청소기', total: 20000, count: 1 });
   // 빈 검색어는 조건 없음
-  expect(await getTitleTotals(db, 'expense', from, to, false, { keyword: '  ' })).toHaveLength(6);
+  expect(await getTitleTotals(db, 'expense', from, to, { keyword: '  ' })).toHaveLength(6);
   // % 같은 와일드카드는 무시
-  expect(await getTitleTotals(db, 'expense', from, to, false, { keyword: '%' })).toHaveLength(6);
+  expect(await getTitleTotals(db, 'expense', from, to, { keyword: '%' })).toHaveLength(6);
 });
 
 test('내역별 합계: 같은 내역끼리 묶고 빈 내역은 (내역 없음)', async () => {
   await saveTransaction(db, { ...base, title: '스타벅스', amount: 4500, tags: [] });
   await saveTransaction(db, { ...base, title: '스타벅스 ', amount: 5000, tags: [] });
   await saveTransaction(db, { ...base, title: '', amount: 1000, tags: [] });
-  const rows = await getTitleTotals(db, 'expense', '2026-11-01', '2026-11-30', false);
+  const rows = await getTitleTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(rows).toEqual(
     expect.arrayContaining([
       { name: '스타벅스', total: 9500, count: 2, details: '베토벤' },
@@ -421,7 +399,7 @@ test('내역별 합계: 같은 내역의 서로 다른 상세는 최근 것부�
   await saveTransaction(db, { ...base, date: '2026-11-05', detail: '시카고 ', amount: 30000, tags: [] });
   await saveTransaction(db, { ...base, date: '2026-11-06', detail: '', amount: 10000, tags: [] });
   await saveTransaction(db, { ...base, title: '카페', detail: '', amount: 4000, tags: [] });
-  const rows = await getTitleTotals(db, 'expense', '2026-11-01', '2026-11-30', false);
+  const rows = await getTitleTotals(db, 'expense', '2026-11-01', '2026-11-30');
   expect(rows).toEqual(
     expect.arrayContaining([
       { name: '뮤지컬', total: 160000, count: 4, details: '스위니토드, 시카고' },
@@ -450,7 +428,7 @@ test('카테고리 추가·이름 바꾸기: 같은 단계 이름 중복 막기,
   await expect(renameCategory(db, sub, '보드게임 카페')).resolves.toBeUndefined();
 });
 
-test('카테고리 삭제: 소분류 거래는 대분류로, 대분류 거래(하위 포함)는 미분류로, 할부 분할 건도 같이', async () => {
+test('카테고리 삭제: 거래는 고른 카테고리로 (할부 분할 건도 같이), 대분류는 하위 거래까지, 미분류도 가능', async () => {
   const top = await addCategory(db, 'expense', '취미', null);
   const sub = await addCategory(db, 'expense', '보드게임', top);
   const a = await saveTransaction(db, { ...base, categoryId: sub, title: '소분류 건', tags: [] });
@@ -459,16 +437,27 @@ test('카테고리 삭제: 소분류 거래는 대분류로, 대분류 거래(�
   expect(await countCategoryUsage(db, top)).toBe(3);
   expect(await countCategoryUsage(db, sub)).toBe(2);
 
-  await deleteCategory(db, sub);
-  expect((await getTransactionForEdit(db, a))?.categoryId).toBe(top);
+  // 지우는 카테고리·그 하위·수입 카테고리로는 옮길 수 없다
+  await expect(deleteCategory(db, sub, sub)).rejects.toThrow();
+  await expect(deleteCategory(db, top, sub)).rejects.toThrow();
+  const incomeCat = (await getCategories(db, 'income'))[0].id;
+  await expect(deleteCategory(db, sub, incomeCat)).rejects.toThrow();
+  expect(await countCategoryUsage(db, sub)).toBe(2);
+
+  // 소분류 → 다른 대분류의 소분류
+  const other = await addCategory(db, 'expense', '문화', null);
+  const otherSub = await addCategory(db, 'expense', '게임', other);
+  await deleteCategory(db, sub, otherSub);
+  expect((await getTransactionForEdit(db, a))?.categoryId).toBe(otherSub);
   const parts = await db.all<{ category_id: number | null }>('SELECT category_id FROM transactions WHERE parent_id = ?', [inst]);
-  expect(parts.every((p) => p.category_id === top)).toBe(true);
+  expect(parts.every((p) => p.category_id === otherSub)).toBe(true);
   expect((await getCategories(db, 'expense')).some((c) => c.id === sub)).toBe(false);
 
   const sub2 = await addCategory(db, 'expense', '독서', top);
   const c = await saveTransaction(db, { ...base, categoryId: sub2, title: '하위 건', tags: [] });
-  await deleteCategory(db, top);
-  for (const id of [a, b, c]) expect((await getTransactionForEdit(db, id))?.categoryId).toBeNull();
+  await deleteCategory(db, top, null);
+  for (const id of [b, c]) expect((await getTransactionForEdit(db, id))?.categoryId).toBeNull();
+  expect((await getTransactionForEdit(db, a))?.categoryId).toBe(otherSub);
   const left = await getCategories(db, 'expense');
   expect(left.some((x) => x.id === top || x.id === sub2)).toBe(false);
   // 거래는 하나도 지워지지 않았다
@@ -502,7 +491,7 @@ test('결제수단 삭제: 안 쓴 것은 지우고, 쓴 것은 숨겨서 예전
   // 수정 중인 거래가 쓰면 숨긴 것도 목록에 들어간다
   expect((await getPaymentMethods(db, used)).some((p) => p.id === used)).toBe(true);
   expect((await getTransactionForEdit(db, tx))?.paymentMethodId).toBe(used);
-  const parts = await getMonthInstallments(db, 'expense', '2026-11', true);
+  const parts = await getMonthInstallments(db, 'expense', '2026-11');
   expect(parts[0]?.payment).toBe('신한카드');
 
   // 같은 이름으로 다시 추가하면 숨긴 것이 다시 보인다
@@ -535,7 +524,7 @@ test('월·대분류별 합계: 소분류는 대분류로 묶고 미분류는 �
   await saveTransaction(db, { ...base, tags: [], categoryId: cat['교통비'], amount: 2000 });
   await saveTransaction(db, { ...base, tags: [], amount: 500 });
   await saveTransaction(db, { ...base, tags: [], categoryId: cat['택시'], amount: 700, date: '2026-12-01' });
-  const rows = await getMonthlyCategoryTotals(db, 'expense', '2026-11', '2026-12', false);
+  const rows = await getMonthlyCategoryTotals(db, 'expense', '2026-11', '2026-12');
   expect(rows.map((r) => [r.ym, r.name, r.total])).toEqual([
     ['2026-11', '교통비', 10000],
     ['2026-11', '미분류', 500],
@@ -549,7 +538,7 @@ test('내역(title) 필터: 같은 내역만, 빈 내역은 (내역 없음)으�
   await saveTransaction(db, { ...base, tags: [], title: '점심', amount: 3000 });
   await saveTransaction(db, { ...base, tags: [], title: '', amount: 4000 });
   const sum = async (title: string) =>
-    (await getCategoryItems(db, 'expense', 'all', '2026-11-01', '2026-11-30', false, { title })).reduce((s, i) => s + i.amount, 0);
+    (await getCategoryItems(db, 'expense', 'all', '2026-11-01', '2026-11-30', { title })).reduce((s, i) => s + i.amount, 0);
   expect(await sum('뮤지컬')).toBe(3000);
   expect(await sum('(내역 없음)')).toBe(4000);
 });
@@ -580,10 +569,10 @@ test('통계 제외어: 합계에서 빠지고, 할부는 모든 회차가 같�
   await saveTransaction(db, { ...base, tags: ['회식'], title: '저녁', amount: 30000 });
   await saveTransaction(db, { ...base, tags: [], title: '노트북', memo: '회사 지원', amount: 300000, installmentMonths: 3 });
   const total = async (exclude: string) =>
-    (await getCategoryItems(db, 'expense', 'all', '2026-01-01', '2027-12-31', false, { exclude })).reduce((s, i) => s + i.amount, 0);
+    (await getCategoryItems(db, 'expense', 'all', '2026-01-01', '2027-12-31', { exclude })).reduce((s, i) => s + i.amount, 0);
   expect(await total('')).toBe(340000);
   expect(await total('회식')).toBe(310000);
   expect(await total('회식 회사')).toBe(10000);
-  const monthly = await getMonthlyCategoryTotals(db, 'expense', '2026-11', '2027-01', false, { exclude: '회사' });
+  const monthly = await getMonthlyCategoryTotals(db, 'expense', '2026-11', '2027-01', { exclude: '회사' });
   expect(monthly.reduce((s, r) => s + r.total, 0)).toBe(40000);
 });

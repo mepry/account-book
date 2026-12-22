@@ -40,7 +40,6 @@ interface Props {
   type: TxType;
   from: string;
   to: string;
-  includeExcluded: boolean;
   /** 통계 화면 필터 (상세에도 같이 적용) */
   filter: StatsFilter;
   onClose: () => void;
@@ -61,7 +60,6 @@ export function CategoryDetailSheet({
   type,
   from,
   to,
-  includeExcluded,
   filter: screenFilter,
   onClose,
   onPressItem,
@@ -74,7 +72,7 @@ export function CategoryDetailSheet({
   // 어느 카테고리 것인지 같이 들고 있어 다른 카테고리를 열 때 이전 내용이 잠깐 보이지 않게 한다
   const [data, setData] = useState<{ key: string; subs: CategoryTotal[]; items: CategoryItem[] } | null>(null);
   const filter = useMemo<StatsFilter>(() => ({ ...screenFilter, ...target?.extraFilter }), [screenFilter, target]);
-  const key = target ? `${target.id}|${type}|${from}|${to}|${includeExcluded}|${JSON.stringify(filter)}` : '';
+  const key = target ? `${target.id}|${type}|${from}|${to}|${JSON.stringify(filter)}` : '';
 
   useEffect(() => {
     if (!target) return;
@@ -82,16 +80,16 @@ export function CategoryDetailSheet({
     Promise.all([
       // 전체면 대분류별, 아니면 그 대분류의 소분류별 합계
       target.id === ALL_CATEGORIES
-        ? getCategoryTotals(db, type, from, to, includeExcluded, filter)
-        : getSubcategoryTotals(db, type, target.id, from, to, includeExcluded, filter),
-      getCategoryItems(db, type, target.id, from, to, includeExcluded, filter),
+        ? getCategoryTotals(db, type, from, to, filter)
+        : getSubcategoryTotals(db, type, target.id, from, to, filter),
+      getCategoryItems(db, type, target.id, from, to, filter),
     ])
       .then(([subs, items]) => alive && setData({ key, subs, items }))
       .catch((e) => log.error('카테고리 상세 조회 실패', e));
     return () => {
       alive = false;
     };
-  }, [db, target, type, from, to, includeExcluded, filter, key, version]);
+  }, [db, target, type, from, to, filter, key, version]);
 
   const ready = data !== null && data.key === key;
   const subs = ready ? data.subs : [];
@@ -139,7 +137,7 @@ export function CategoryDetailSheet({
               {items.map((it) => (
                 <Pressable
                   key={it.id}
-                  style={[styles.row, it.excluded ? styles.excluded : null]}
+                  style={styles.row}
                   onPress={() => onPressItem(it.edit_id)}
                   onLongPress={() => onLongPressItem(it)}
                 >
@@ -152,7 +150,6 @@ export function CategoryDetailSheet({
                       {[
                         it.category,
                         it.installment_seq ? `할부 ${it.installment_seq}/${it.installment_months}` : null,
-                        it.excluded ? '제외' : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -191,7 +188,6 @@ const makeStyles = (t: Theme) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: t.colors.border,
     },
-    excluded: { opacity: 0.5 },
     rowDate: { width: 42, fontSize: 13, color: t.colors.subText },
     rowName: { flex: 1, fontSize: 15, color: t.colors.text },
     rowSub: { fontSize: 12, color: t.colors.subText, marginTop: 2 },

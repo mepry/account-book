@@ -52,7 +52,6 @@ const base: TxInput = {
   categoryId: null,
   paymentMethodId: null,
   installmentMonths: 1,
-  excluded: false,
   tags: ['#점심'],
 };
 
@@ -84,7 +83,7 @@ test('백업 → 다른 DB에 복원하면 내역·할부·태그·이모지·�
   const summary = await restoreFromDb(open(backupPath), target);
   expect(summary).toMatchObject({ transactions: 5, missingTables: [] }); // 일반 1 + 할부 분할 3 + 수입 1
 
-  expect(await getDailyTotals(target, 'expense', '2026-11', false)).toEqual({ '2026-11-04': 20000 });
+  expect(await getDailyTotals(target, 'expense', '2026-11')).toEqual({ '2026-11-04': 20000 });
   const inst = await getTransactionForEdit(target, parentId);
   expect(inst).toMatchObject({ title: '노트북', amount: 30000, installmentMonths: 3, tags: ['전자'] });
   expect(await getDayMarks(target, '2026-11-01', '2026-11-30')).toEqual({ '2026-11-04': '🎉' });
@@ -124,7 +123,7 @@ test('이 앱 백업이 아니면 거부하고 데이터는 그대로', async ()
   await initSchema(target);
   await saveTransaction(target, base);
   await expect(restoreFromDb(other, target)).rejects.toThrow('백업 파일이 아닙니다');
-  expect(await getDailyTotals(target, 'expense', '2026-11', false)).toEqual({ '2026-11-04': 10000 });
+  expect(await getDailyTotals(target, 'expense', '2026-11')).toEqual({ '2026-11-04': 10000 });
 });
 
 test('복원 중 실패하면 원래 데이터가 남는다', async () => {

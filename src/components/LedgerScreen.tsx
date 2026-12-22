@@ -1,5 +1,5 @@
 /**
- * 가계부 화면: 월 이동, 이번 달 합계, 제외 포함 토글, 달력, 그날 내역 시트, 입력 폼.
+ * 가계부 화면: 월 이동, 이번 달 합계, 달력, 그날 내역 시트, 입력 폼.
  * 모드는 지출 / 수입. 제목 옆 ▾ 로 일정 화면(ScheduleScreen)으로 바꾼다.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,7 +14,6 @@ import {
   getDayMarks,
   getDayMemos,
   getMonthInstallments,
-  setTransactionExcluded,
   type InstallmentItem,
   type LedgerItem,
   type TxType,
@@ -25,10 +24,10 @@ import { useDayDecor } from '../hooks/useDayDecor';
 import { useDb } from '../hooks/useDb';
 import { useMonthSwipe } from '../hooks/useMonthSwipe';
 import { calendarRange } from '../lib/calendar';
-import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
+import { useDataVersion } from '../lib/dataVersion';
 import { elapsedDays, nowTime, today as todayFn } from '../lib/date';
 import { getHolidays } from '../lib/holidays';
-import { toggleLedgerScreen, type LedgerMode } from '../lib/ledgerMode';
+import { type LedgerMode } from '../lib/ledgerMode';
 import { log } from '../lib/logger';
 import { formatNumber } from '../lib/money';
 import { type Theme } from '../theme';
@@ -49,9 +48,9 @@ const ICON_SIZE = 28;
 /** 화면에 그리는 한 달치 데이터. 다 불러온 뒤 한 번에 바꿔서 이전 달 잔상이 섞이지 않게 한다. */
 interface MonthView {
   ym: string;
-  /** 달력 칸 일별 합계 (제외 항목도 포함해서 항상 보여준다) */
+  /** 달력 칸 일별 합계 (할부 분할 건 제외) */
   totals: Record<string, number>;
-  /** 상단 이번 달 합계 (할부 제외 일반 건, 제외 항목은 토글에 따라) */
+  /** 상단 이번 달 합계 (할부 제외 일반 건) */
   monthSum: number;
   otherTotal: number;
   marks: Record<string, string>;
@@ -87,7 +86,6 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
   const version = useDataVersion();
   const today = todayFn();
   const [ym, setYm] = useState(today.slice(0, 7));
-  const [includeExcluded, setIncludeExcluded] = useState(false);
   const [view, setView] = useState<MonthView>({
     ym,
     totals: {},
@@ -114,23 +112,21 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
     const range = calendarRange(ym);
     Promise.all([
       // 할부 분할 건은 말일 칸에 몰리지 않게 달력에서 빼고 아래 할부금 영역에 따로 보여준다.
-      // 달력 칸에는 제외 항목도 보여주고, 상단 합계에서만 뺀다.
-      getDailyTotals(db, type, ym, true, { skipInstallmentParts: true }),
-      getDailyTotals(db, type, ym, includeExcluded, { skipInstallmentParts: true }),
-      getDailyTotals(db, other, ym, includeExcluded),
+      getDailyTotals(db, type, ym, { skipInstallmentParts: true }),
+      getDailyTotals(db, other, ym),
       getDayMarks(db, range.from, range.to),
       getDayColors(db, range.from, range.to),
-      getMonthInstallments(db, type, ym, true),
+      getMonthInstallments(db, type, ym),
       getDayMemos(db, range.from, range.to),
       getDayHolidays(db, range.from, range.to),
     ])
-      .then(([cells, mine, theirs, marks, colors, installments, memos, custom]) => {
+      .then(([cells, theirs, marks, colors, installments, memos, custom]) => {
         if (!alive) return;
         const autoHolidays = getHolidays(range.from, range.to);
         setView({
           ym,
           totals: cells,
-          monthSum: sum(mine),
+          monthSum: sum(cells),
           otherTotal: sum(theirs),
           marks,
           colors,
@@ -144,7 +140,7 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
     return () => {
       alive = false;
     };
-  }, [db, type, ym, includeExcluded, version]);
+  }, [db, type, ym, version]);
 
   useEffect(() => {
     if (!sheetDate) return;
@@ -173,18 +169,11 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
 
   const confirmDelete = useConfirmDelete();
 
-  /** 내역 시트에서 통계 제외를 바로 바꾼다. */
-  const toggleExcluded = (item: LedgerItem): void => {
-    setTransactionExcluded(db, item.edit_id, !item.excluded)
-      .then(bumpDataVersion)
-      .catch((e) => log.error('제외 설정 실패', e));
-  };
-
   const { changeMark, changeColor, changeMemo, changeHoliday } = useDayDecor(sheetDate);
 
   const { totals, monthSum, otherTotal, marks, colors, memos, autoHolidays, holidays, installments } = view;
-  // 이번 달 합계에는 할부금도 포함한다 (달력 칸에서만 뺐음). 제외 항목은 토글을 켰을 때만 더한다.
-  const installmentTotal = installments.reduce((s, i) => s + (i.excluded && !includeExcluded ? 0 : i.amount), 0);
+  // 이번 달 합계에는 할부금도 포함한다 (달력 칸에서만 뺐음).
+  const installmentTotal = installments.reduce((s, i) => s + i.amount, 0);
   const monthTotal = monthSum + installmentTotal;
   const days = elapsedDays(view.ym, today);
   const [y, m] = ym.split('-');
@@ -192,7 +181,7 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
 
   return (
     <TabScreen>
-      <TopBar title="가계부" onPressTitle={toggleLedgerScreen} titleAccessory={<TodayButton onPress={() => setYm(today.slice(0, 7))} />}>
+      <TopBar title="가계부" titleAccessory={<TodayButton onPress={() => setYm(today.slice(0, 7))} />}>
         <Pressable style={styles.iconButton} hitSlop={8} onPress={() => router.push('/settings')} accessibilityLabel="설정">
           <Ionicons name="settings-outline" size={ICON_SIZE - 2} color={theme.colors.headerText} />
         </Pressable>
@@ -246,14 +235,6 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
         </View>
 
         <View style={styles.subRow}>
-          <Pressable
-            style={styles.toggle}
-            onPress={() => setIncludeExcluded(!includeExcluded)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: includeExcluded }}
-          >
-            <Text style={styles.toggleText}>{includeExcluded ? '☑' : '☐'} 제외 항목 포함</Text>
-          </Pressable>
           <Text style={styles.net}>
             이번 달 수입-지출 :{' '}
             <Text style={{ color: net < 0 ? theme.colors.expense : theme.colors.income }}>
@@ -293,7 +274,6 @@ export function LedgerScreen({ mode }: { mode: LedgerMode }) {
         onClose={() => setSheetDate(null)}
         onPressItem={(item) => setForm({ mode: 'edit', id: item.edit_id })}
         onAdd={(date) => setForm({ mode: 'new', date, time: nowTime() })}
-        onToggleExcluded={toggleExcluded}
         onLongPressItem={(item) => confirmDelete(item.edit_id, item.kind === 'installment_part')}
         mark={sheetDate ? marks[sheetDate] : undefined}
         onChangeMark={changeMark}
@@ -337,12 +317,10 @@ const makeStyles = (t: Theme) =>
     subRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
+      justifyContent: 'flex-end',
       paddingHorizontal: 12,
       paddingBottom: 8,
       backgroundColor: t.colors.bg,
     },
-    toggle: { paddingVertical: 4 },
-    toggleText: { fontSize: 14, color: t.colors.text },
     net: { fontSize: 14, color: t.colors.text },
   });

@@ -23,7 +23,7 @@ interface Props {
 export function InstallmentSection({ items, open, onToggle, onPressItem }: Props) {
   const styles = useStyles(makeStyles);
   if (items.length === 0) return null;
-  const total = items.filter((i) => !i.excluded).reduce((s, i) => s + i.amount, 0);
+  const total = items.reduce((s, i) => s + i.amount, 0);
 
   return (
     <View style={styles.wrap}>
@@ -48,7 +48,7 @@ export function InstallmentSection({ items, open, onToggle, onPressItem }: Props
             return (
               <Pressable
                 key={item.id}
-                style={[styles.item, item.excluded ? styles.itemExcluded : null]}
+                style={styles.item}
                 onPress={() => onPressItem(item.edit_id)}
               >
                 <View style={styles.itemMain}>
@@ -62,7 +62,6 @@ export function InstallmentSection({ items, open, onToggle, onPressItem }: Props
                   {item.installment_seq}/{item.installment_months}회차 ·{' '}
                   {left > 0 ? `남은 ${left}회 ₩${formatNumber(item.remaining_amount)}` : '이번 달 완납'} · 총 ₩
                   {formatNumber(item.total)}
-                  {item.excluded ? ' · 제외' : ''}
                 </Text>
               </Pressable>
             );
@@ -86,7 +85,6 @@ const makeStyles = (t: Theme) =>
       borderColor: t.colors.border,
       backgroundColor: t.colors.bg,
     },
-    itemExcluded: { opacity: 0.5 },
     itemMain: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     itemTitle: { flex: 1, fontSize: 15, color: t.colors.text },
     itemSub: { fontSize: 13, color: t.colors.subText },

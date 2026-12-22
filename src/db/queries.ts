@@ -13,7 +13,6 @@ export interface Category {
   name: string;
   parent_id: number | null;
   type: TxType;
-  default_excluded: number;
   sort: number;
 }
 
@@ -61,7 +60,6 @@ export interface LedgerItem {
   title: string;
   detail: string;
   memo: string;
-  excluded: number;
   installment_months: number;
   installment_seq: number | null;
   category: string | null;
@@ -85,7 +83,6 @@ export interface TxInput {
   paymentMethodId: number | null;
   /** 1 = 일시불, 2~24 = 할부 */
   installmentMonths: number;
-  excluded: boolean;
   tags: string[];
 }
 
@@ -93,8 +90,6 @@ export interface TxInput {
 export interface TxForEdit extends TxInput {
   id: number;
 }
-
-const excludedClause = (includeExcluded: boolean): string => (includeExcluded ? '' : 'AND l.excluded = 0');
 
 /** 달력·그날 내역 조회 옵션 */
 export interface LedgerQueryOptions {
@@ -110,19 +105,17 @@ const partsClause = (opts: LedgerQueryOptions): string =>
  * @param db DB
  * @param type 지출/수입
  * @param ym YYYY-MM
- * @param includeExcluded 제외 항목 포함 여부
  * @param opts skipInstallmentParts = 할부 분할 건 빼기 (달력 칸용)
  */
 export async function getDailyTotals(
   db: SqlDb,
   type: TxType,
   ym: string,
-  includeExcluded: boolean,
   opts: LedgerQueryOptions = {},
 ): Promise<Record<string, number>> {
   const rows = await db.all<{ date: string; total: number }>(
     `SELECT l.date, SUM(l.amount) AS total FROM v_ledger l
-     WHERE l.type = ? AND l.date LIKE ? ${excludedClause(includeExcluded)} ${partsClause(opts)}
+     WHERE l.type = ? AND l.date LIKE ? ${partsClause(opts)}
      GROUP BY l.date`,
     [type, `${ym}-%`],
   );
@@ -145,7 +138,7 @@ export async function getDayItems(
   return db.all<LedgerItem>(
     `SELECT l.id, COALESCE(l.parent_id, l.id) AS edit_id, l.kind, l.date, l.time, l.amount, l.title,
             l.detail, COALESCE(p.memo, l.memo) AS memo,
-            l.excluded, l.installment_months, l.installment_seq,
+            l.installment_months, l.installment_seq,
             CASE WHEN pc.name IS NULL THEN c.name ELSE pc.name || ' > ' || c.name END AS category,
             pm.name AS payment,
             (SELECT GROUP_CONCAT(tg.name, ' ') FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
@@ -179,7 +172,6 @@ export interface InstallmentItem {
   total: number;
   /** 이번 달 이후 남은 금액 */
   remaining_amount: number;
-  excluded: number;
 }
 
 /**
@@ -187,24 +179,21 @@ export interface InstallmentItem {
  * @param db DB
  * @param type 지출/수입
  * @param ym YYYY-MM
- * @param includeExcluded 제외 항목 포함 여부
  */
 export async function getMonthInstallments(
   db: SqlDb,
   type: TxType,
   ym: string,
-  includeExcluded: boolean,
 ): Promise<InstallmentItem[]> {
   return db.all<InstallmentItem>(
     `SELECT l.id, COALESCE(l.parent_id, l.id) AS edit_id, l.date, l.title, pm.name AS payment, l.amount,
             l.installment_seq, l.installment_months, COALESCE(p.amount, l.amount) AS total,
             (SELECT COALESCE(SUM(r.amount), 0) FROM transactions r
-              WHERE r.parent_id = l.parent_id AND r.installment_seq > l.installment_seq) AS remaining_amount,
-            l.excluded
+              WHERE r.parent_id = l.parent_id AND r.installment_seq > l.installment_seq) AS remaining_amount
      FROM v_ledger l
      LEFT JOIN transactions p ON p.id = l.parent_id
      LEFT JOIN payment_methods pm ON pm.id = l.payment_method_id
-     WHERE l.type = ? AND l.kind = 'installment_part' AND l.date LIKE ? ${excludedClause(includeExcluded)}
+     WHERE l.type = ? AND l.kind = 'installment_part' AND l.date LIKE ?
      ORDER BY l.amount DESC, l.id`,
     [type, `${ym}-%`],
   );
@@ -254,13 +243,6 @@ export async function suggestCategories(
   since.setDate(since.getDate() - 90);
   const from = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
   return { byTitle: false, items: await db.all<SuggestedCategory>(`${base} AND date >= ? ${tail}`, [type, from, limit]) };
-}
-
-/**
- * 카테고리 "기본 제외" 설정을 바꾼다.
- */
-export async function setCategoryDefaultExcluded(db: SqlDb, id: number, value: boolean): Promise<void> {
-  await db.run('UPDATE categories SET default_excluded = ? WHERE id = ?', [value ? 1 : 0, id]);
 }
 
 /**
@@ -326,16 +308,24 @@ export async function countCategoryUsage(db: SqlDb, id: number): Promise<number>
 }
 
 /**
- * 카테고리를 지운다. 거래는 지우지 않고 한 단계 위로 옮긴다:
- * 소분류를 지우면 그 거래는 대분류로, 대분류를 지우면 (하위 소분류 거래까지) 미분류로.
+ * 카테고리를 지운다. 그 카테고리(대분류면 하위 소분류 포함)의 거래는 지우지 않고 moveToId로 옮긴다.
+ * @param db DB
+ * @param id 지울 카테고리 id
+ * @param moveToId 거래를 옮길 카테고리 id (null = 미분류)
  */
-export async function deleteCategory(db: SqlDb, id: number): Promise<void> {
+export async function deleteCategory(db: SqlDb, id: number, moveToId: number | null): Promise<void> {
   await db.transaction(async () => {
     const cat = await db.first<Category>('SELECT * FROM categories WHERE id = ?', [id]);
     if (!cat) return;
+    if (moveToId !== null) {
+      const target = await db.first<Category>('SELECT * FROM categories WHERE id = ?', [moveToId]);
+      if (!target) throw new Error('옮길 카테고리를 찾을 수 없습니다');
+      if (target.id === id || target.parent_id === id) throw new Error('지우는 카테고리로는 옮길 수 없습니다');
+      if (target.type !== cat.type) throw new Error('지출·수입이 다른 카테고리로는 옮길 수 없습니다');
+    }
     // 할부 총액 행·분할 건 모두 같이 옮긴다
     await db.run('UPDATE transactions SET category_id = ? WHERE category_id IN (SELECT id FROM categories WHERE id = ? OR parent_id = ?)', [
-      cat.parent_id,
+      moveToId,
       id,
       id,
     ]);
@@ -480,18 +470,6 @@ export async function addBenefitType(db: SqlDb, name: string): Promise<number> {
 }
 
 /**
- * 거래(할부면 총액 행)의 통계 제외 여부를 바꾼다. 할부는 모든 회차가 같이 바뀐다.
- * @param db DB
- * @param id 거래 id (분할 건 id여도 됨)
- * @param excluded 제외 여부
- */
-export async function setTransactionExcluded(db: SqlDb, id: number, excluded: boolean): Promise<void> {
-  const row = await db.first<{ root: number }>('SELECT COALESCE(parent_id, id) AS root FROM transactions WHERE id = ?', [id]);
-  if (!row) return;
-  await db.run('UPDATE transactions SET excluded = ? WHERE id = ? OR parent_id = ?', [excluded ? 1 : 0, row.root, row.root]);
-}
-
-/**
  * 태그 자동완성 (사용 횟수 많은 순).
  * @param db DB
  * @param prefix 입력 중인 글자
@@ -522,7 +500,6 @@ export async function getTransactionForEdit(db: SqlDb, id: number): Promise<TxFo
     category_id: number | null;
     payment_method_id: number | null;
     installment_months: number;
-    excluded: number;
   }>('SELECT * FROM transactions WHERE id = (SELECT COALESCE(parent_id, id) FROM transactions WHERE id = ?)', [id]);
   if (!row) return null;
   const tags = await db.all<{ name: string }>(
@@ -546,7 +523,6 @@ export async function getTransactionForEdit(db: SqlDb, id: number): Promise<TxFo
     categoryId: row.category_id,
     paymentMethodId: row.payment_method_id,
     installmentMonths: row.installment_months,
-    excluded: row.excluded === 1,
     tags: tags.map((t) => t.name),
   };
 }
@@ -617,20 +593,19 @@ export async function saveTransaction(db: SqlDb, input: TxInput, id?: number): P
       input.categoryId,
       input.paymentMethodId,
       isInstallment ? months : 1,
-      input.excluded ? 1 : 0,
     ];
     if (id === undefined) {
       const r = await db.run(
         `INSERT INTO transactions (type, kind, date, time, amount, title, detail, memo,
-           category_id, payment_method_id, installment_months, excluded)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           category_id, payment_method_id, installment_months)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         values,
       );
       savedId = r.lastInsertRowId;
     } else {
       await db.run(
         `UPDATE transactions SET type = ?, kind = ?, date = ?, time = ?, amount = ?, title = ?, detail = ?,
-           memo = ?, category_id = ?, payment_method_id = ?, installment_months = ?, excluded = ?
+           memo = ?, category_id = ?, payment_method_id = ?, installment_months = ?
          WHERE id = ?`,
         [...values, id],
       );
@@ -641,8 +616,8 @@ export async function saveTransaction(db: SqlDb, input: TxInput, id?: number): P
       for (const part of splitInstallment(input.amount, months, input.date)) {
         await db.run(
           `INSERT INTO transactions (type, kind, date, time, amount, title, detail, category_id,
-             payment_method_id, installment_months, installment_seq, parent_id, excluded)
-           VALUES (?, 'installment_part', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             payment_method_id, installment_months, installment_seq, parent_id)
+           VALUES (?, 'installment_part', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             input.type,
             part.date,
@@ -655,7 +630,6 @@ export async function saveTransaction(db: SqlDb, input: TxInput, id?: number): P
             months,
             part.seq,
             savedId,
-            input.excluded ? 1 : 0,
           ],
         );
       }
@@ -862,7 +836,6 @@ export interface SearchItem {
   title: string;
   detail: string;
   memo: string;
-  excluded: number;
   installment_months: number;
   category: string | null;
   tags: string | null;
@@ -945,7 +918,7 @@ export async function searchTransactions(db: SqlDb, type: TxType, filter: Search
   }
   return db.all<SearchItem>(
     `SELECT t.id, t.date, t.time, t.amount, t.title, t.detail, t.memo,
-            t.excluded, t.installment_months,
+            t.installment_months,
             CASE WHEN pc.name IS NULL THEN c.name ELSE pc.name || ' > ' || c.name END AS category,
             (SELECT GROUP_CONCAT(tg.name, ' ') FROM transaction_tags tt JOIN tags tg ON tg.id = tt.tag_id
               WHERE tt.transaction_id = t.id) AS tags
@@ -1025,18 +998,16 @@ function filterSql(f: StatsFilter = {}): { sql: string; params: SqlParam[] } {
  * @param type 지출/수입
  * @param from 시작일 (포함)
  * @param to 종료일 (포함)
- * @param includeExcluded 제외 항목 포함 여부
  */
 export async function getPeriodTotal(
   db: SqlDb,
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
 ): Promise<number> {
   const row = await db.first<{ total: number }>(
     `SELECT COALESCE(SUM(l.amount), 0) AS total FROM v_ledger l
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)}`,
+     WHERE l.type = ? AND l.date BETWEEN ? AND ?`,
     [type, from, to],
   );
   return row?.total ?? 0;
@@ -1064,7 +1035,6 @@ export async function getCategoryTotals(
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<CategoryTotalCount[]> {
   const f = filterSql(filter);
@@ -1074,7 +1044,7 @@ export async function getCategoryTotals(
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
      LEFT JOIN categories pc ON pc.id = c.parent_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${f.sql}
      GROUP BY 1, 2 HAVING COUNT(*) > 0 ORDER BY total DESC, name`,
     [type, from, to, ...f.params],
   );
@@ -1091,7 +1061,6 @@ export async function getMinorCategoryTotals(
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<CategoryTotal[]> {
   const f = filterSql(filter);
@@ -1102,7 +1071,7 @@ export async function getMinorCategoryTotals(
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
      LEFT JOIN categories pc ON pc.id = c.parent_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${f.sql}
      GROUP BY 1, 2 HAVING COUNT(*) > 0 ORDER BY total DESC, name`,
     [type, from, to, ...f.params],
   );
@@ -1119,7 +1088,6 @@ export async function getPaymentTotals(
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<CategoryTotal[]> {
   const f = filterSql(filter);
@@ -1127,7 +1095,7 @@ export async function getPaymentTotals(
     `SELECT pm.id, COALESCE(pm.name, '결제수단 없음') AS name, SUM(l.amount) AS total
      FROM v_ledger l
      LEFT JOIN payment_methods pm ON pm.id = l.payment_method_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${f.sql}
      GROUP BY 1, 2 HAVING COUNT(*) > 0 ORDER BY total DESC, name`,
     [type, from, to, ...f.params],
   );
@@ -1143,7 +1111,6 @@ export async function getSubcategoryTotals(
   categoryId: number | null,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<CategoryTotal[]> {
   const f = filterSql(filter);
@@ -1151,7 +1118,7 @@ export async function getSubcategoryTotals(
     `SELECT c.id, COALESCE(c.name, '미분류') AS name, SUM(l.amount) AS total
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} AND ${categoryFilter(categoryId)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? AND ${categoryFilter(categoryId)} ${f.sql}
      GROUP BY 1, 2 HAVING COUNT(*) > 0 ORDER BY total DESC, name`,
     [type, from, to, ...categoryParams(categoryId), ...f.params],
   );
@@ -1170,7 +1137,6 @@ export interface CategoryItem {
   category: string | null;
   installment_months: number;
   installment_seq: number | null;
-  excluded: number;
 }
 
 /**
@@ -1183,16 +1149,15 @@ export async function getCategoryItems(
   categoryId: number | null | typeof ALL_CATEGORIES,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<CategoryItem[]> {
   const f = filterSql(filter);
   return db.all<CategoryItem>(
     `SELECT l.id, COALESCE(l.parent_id, l.id) AS edit_id, l.date, l.title, l.detail, l.amount, c.name AS category,
-            l.installment_months, l.installment_seq, l.excluded
+            l.installment_months, l.installment_seq
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} AND ${categoryFilter(categoryId)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? AND ${categoryFilter(categoryId)} ${f.sql}
      ORDER BY l.date DESC, l.time DESC, l.id DESC`,
     [type, from, to, ...categoryParams(categoryId), ...f.params],
   );
@@ -1221,13 +1186,12 @@ export async function getMonthlyTotals(
   type: TxType,
   fromYm: string,
   toYm: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<Record<string, number>> {
   const f = filterSql(filter);
   const rows = await db.all<{ ym: string; total: number }>(
     `SELECT substr(l.date, 1, 7) AS ym, SUM(l.amount) AS total FROM v_ledger l
-     WHERE l.type = ? AND substr(l.date, 1, 7) BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND substr(l.date, 1, 7) BETWEEN ? AND ? ${f.sql}
      GROUP BY ym`,
     [type, fromYm, toYm, ...f.params],
   );
@@ -1254,7 +1218,6 @@ export async function getMonthlyCategoryTotals(
   type: TxType,
   fromYm: string,
   toYm: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<MonthCategoryTotal[]> {
   const f = filterSql(filter);
@@ -1264,7 +1227,7 @@ export async function getMonthlyCategoryTotals(
      FROM v_ledger l
      LEFT JOIN categories c ON c.id = l.category_id
      LEFT JOIN categories pc ON pc.id = c.parent_id
-     WHERE l.type = ? AND substr(l.date, 1, 7) BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND substr(l.date, 1, 7) BETWEEN ? AND ? ${f.sql}
      GROUP BY 1, 2, 3 ORDER BY ym, total DESC, name`,
     [type, fromYm, toYm, ...f.params],
   );
@@ -1290,7 +1253,6 @@ export async function getTitleTotals(
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
   filter: StatsFilter = {},
 ): Promise<TitleTotal[]> {
   const f = filterSql(filter);
@@ -1299,7 +1261,7 @@ export async function getTitleTotals(
     `SELECT COALESCE(NULLIF(trim(l.title), ''), '(내역 없음)') AS name, trim(l.detail) AS detail, SUM(l.amount) AS total,
             COUNT(DISTINCT COALESCE(l.parent_id, l.id)) AS count
      FROM v_ledger l
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? ${f.sql}
      GROUP BY 1, 2
      ORDER BY MAX(l.date) DESC, 2`,
     [type, from, to, ...f.params],
@@ -1330,7 +1292,6 @@ export async function getTagTotals(
   type: TxType,
   from: string,
   to: string,
-  includeExcluded: boolean,
   query = '',
   filter: StatsFilter = {},
 ): Promise<TagTotal[]> {
@@ -1340,7 +1301,7 @@ export async function getTagTotals(
      FROM v_ledger l
      JOIN transaction_tags tt ON tt.transaction_id = COALESCE(l.parent_id, l.id)
      JOIN tags tg ON tg.id = tt.tag_id
-     WHERE l.type = ? AND l.date BETWEEN ? AND ? AND tg.name LIKE ? ${excludedClause(includeExcluded)} ${f.sql}
+     WHERE l.type = ? AND l.date BETWEEN ? AND ? AND tg.name LIKE ? ${f.sql}
      GROUP BY tg.id ORDER BY total DESC LIMIT 50`,
     [type, from, to, `%${query.replace(/^#/, '').replace(/[%_]/g, '')}%`, ...f.params],
   );

@@ -16,8 +16,8 @@ const AT = new Date(2026, 10, 9, 21, 0).getTime();
 const CU = '[신한체크승인] 한*현(1111) 11/09 20:15 (금액)1,950원 씨유(CU)관악뉴포레점';
 
 const rows = () =>
-  db.all<{ title: string; amount: number; date: string; time: string; memo: string; category_id: number | null; payment_method_id: number | null; excluded: number }>(
-    "SELECT title, amount, date, time, memo, category_id, payment_method_id, excluded FROM transactions WHERE kind != 'installment_part' ORDER BY id",
+  db.all<{ title: string; amount: number; date: string; time: string; memo: string; category_id: number | null; payment_method_id: number | null }>(
+    "SELECT title, amount, date, time, memo, category_id, payment_method_id FROM transactions WHERE kind != 'installment_part' ORDER BY id",
   );
 
 test('승인 문자를 지출로 넣고, 같은 문자는 한 번만', async () => {
@@ -34,18 +34,17 @@ test('해외 결제는 환율로 환산하고 메모에 원래 금액을 남긴�
   expect(await rows()).toMatchObject([{ title: 'ANTHROPIC*CLAUDE', amount: 30800, memo: 'USD 22.00 (환율 1400 적용)' }]);
 });
 
-test('같은 가맹점의 지난 카테고리·기본 제외, 카드 결제수단을 채운다', async () => {
+test('같은 가맹점의 지난 카테고리, 카드 결제수단을 채운다', async () => {
   const transport = await db.first<{ id: number }>("SELECT id FROM categories WHERE name = '대중교통'");
   await db.run("INSERT INTO payment_methods (name, sort) VALUES ('삼성카드', 5), ('신한체크', 6)");
   const shinhan = await db.first<{ id: number }>("SELECT id FROM payment_methods WHERE name = '신한체크'");
   await saveTransaction(db, {
     type: 'expense', date: '2026-11-01', time: '09:00', amount: 1500, title: '씨유(CU)관악뉴포레점', detail: '', memo: '',
-    benefits: [], categoryId: transport!.id, paymentMethodId: null, installmentMonths: 1, excluded: false, tags: [],
+    benefits: [], categoryId: transport!.id, paymentMethodId: null, installmentMonths: 1, tags: [],
   });
   await importCardSmsBatch(db, [{ body: CU, date: AT }]);
   const last = (await rows()).at(-1)!;
   expect(last.category_id).toBe(transport!.id);
-  expect(last.excluded).toBe(1); // 교통비는 기본 제외 대분류
   expect(last.payment_method_id).toBe(shinhan!.id);
 });
 

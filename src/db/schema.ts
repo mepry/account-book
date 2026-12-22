@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT NOT NULL,
   parent_id INTEGER REFERENCES categories(id) ON DELETE CASCADE,
   type TEXT NOT NULL CHECK (type IN ('expense', 'income')),
-  default_excluded INTEGER NOT NULL DEFAULT 0,
+  default_excluded INTEGER NOT NULL DEFAULT 0, -- 쓰지 않음 (예전 DB 호환)
   sort INTEGER NOT NULL DEFAULT 0
 );
 
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   installment_months INTEGER NOT NULL DEFAULT 1,
   installment_seq INTEGER,
   parent_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE,
-  excluded INTEGER NOT NULL DEFAULT 0
+  excluded INTEGER NOT NULL DEFAULT 0 -- 쓰지 않음 (예전 DB 호환)
 );
 CREATE INDEX IF NOT EXISTS idx_tx_type_date ON transactions(type, date);
 CREATE INDEX IF NOT EXISTS idx_tx_parent ON transactions(parent_id);
@@ -147,9 +147,6 @@ CREATE VIEW IF NOT EXISTS v_ledger AS
   SELECT * FROM transactions WHERE kind != 'installment_parent';
 `;
 
-/** 새 입력 시 "통계 제외"가 기본으로 체크되는 지출 대분류 */
-export const DEFAULT_EXCLUDED_CATEGORIES: readonly string[] = ['저축', '교통비'];
-
 /** 처음 넣는 기본 혜택 종류 */
 const DEFAULT_BENEFIT_TYPES = ['카카오포인트', '네이버포인트', '할인쿠폰'];
 
@@ -228,8 +225,8 @@ export async function seedDefaultCategories(db: SqlDb): Promise<void> {
       let sort = 0;
       for (const [major, minors] of DEFAULT_CATEGORIES[type]) {
         const { lastInsertRowId } = await db.run(
-          'INSERT INTO categories (name, parent_id, type, default_excluded, sort) VALUES (?, NULL, ?, ?, ?)',
-          [major, type, type === 'expense' && DEFAULT_EXCLUDED_CATEGORIES.includes(major) ? 1 : 0, sort++],
+          'INSERT INTO categories (name, parent_id, type, sort) VALUES (?, NULL, ?, ?)',
+          [major, type, sort++],
         );
         let sub = 0;
         for (const minor of minors) {
