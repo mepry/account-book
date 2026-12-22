@@ -1,5 +1,5 @@
 /**
- * 화면 위쪽 나란히 놓는 세그먼트 버튼 (통계 지출/수입, 계획 예산/TODO).
+ * 화면 위쪽 나란히 놓는 세그먼트 버튼 (통계 지출/수입, 관리 예산/보관함).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type Theme } from '../theme';

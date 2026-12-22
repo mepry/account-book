@@ -19,7 +19,8 @@ import { useDb } from '../hooks/useDb';
 import { CategoryEditModal, type CategoryEditTarget } from '../components/CategoryEditModal';
 import { PaymentMethodEditModal, type PaymentMethodEditTarget } from '../components/PaymentMethodEditModal';
 import { SmsSettings } from '../components/SmsSettings';
-import { getLastBackupAt, pickAndRestoreBackup, saveBackup } from '../lib/backupFile';
+import { formatBytes, type AttachmentStats } from '../db/attachments';
+import { getBackupAttachmentStats, getLastBackupAt, pickAndRestoreBackup, saveBackup } from '../lib/backupFile';
 import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
 import { log } from '../lib/logger';
 import { formatNumber } from '../lib/money';
@@ -42,19 +43,28 @@ export default function SettingsScreen() {
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupResult, setBackupResult] = useState<string | null>(null);
+  /** 백업·복원 진행 (처리한 파일 수 / 전체) */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [imageStats, setImageStats] = useState<AttachmentStats | null>(null);
 
   useEffect(() => {
     getLastBackupAt(db)
       .then(setLastBackup)
       .catch((e) => log.error('마지막 백업 시각 조회 실패', e));
+    getBackupAttachmentStats(db)
+      .then(setImageStats)
+      .catch((e) => log.error('보관함 크기 조회 실패', e));
   }, [db, version]);
+
+  /** 진행 표시 갱신 */
+  const onProgress = (done: number, total: number): void => setProgress({ done, total });
 
   /** 백업 파일을 만들어 고른 폴더에 저장한다. */
   const runBackup = async (): Promise<void> => {
     setBackupBusy(true);
     setBackupResult(null);
     try {
-      const saved = await saveBackup(db);
+      const saved = await saveBackup(db, onProgress);
       if (!saved) return;
       setLastBackup(saved.at);
       setBackupResult(`저장했습니다: ${saved.name}`);
@@ -63,6 +73,7 @@ export default function SettingsScreen() {
       Alert.alert('백업 실패', e instanceof Error ? e.message : String(e));
     } finally {
       setBackupBusy(false);
+      setProgress(null);
     }
   };
 
@@ -71,14 +82,14 @@ export default function SettingsScreen() {
     setBackupBusy(true);
     setBackupResult(null);
     try {
-      const summary = await pickAndRestoreBackup(db);
+      const summary = await pickAndRestoreBackup(db, onProgress);
       if (!summary) return;
       // 테마도 백업 시점 것으로 돌아간다
       setTheme(themeById(await getSetting(db, THEME_SETTING_KEY)).id);
       bumpDataVersion();
       setBackupResult(
         [
-          `복원했습니다: 내역 ${formatNumber(summary.transactions)}건, 카테고리 ${formatNumber(summary.categories)}개`,
+          `복원했습니다: 내역 ${formatNumber(summary.transactions)}건, 카테고리 ${formatNumber(summary.categories)}개, 이미지 ${formatNumber(summary.attachments)}개`,
           ...(summary.missingTables.length ? [`(예전 백업이라 비어 있는 항목: ${summary.missingTables.join(', ')})`] : []),
         ].join('\n'),
       );
@@ -87,6 +98,7 @@ export default function SettingsScreen() {
       Alert.alert('복원 실패', `${e instanceof Error ? e.message : String(e)}\n\n지금 데이터는 바뀌지 않았습니다.`);
     } finally {
       setBackupBusy(false);
+      setProgress(null);
     }
   };
 
@@ -140,6 +152,11 @@ export default function SettingsScreen() {
       <Text style={[styles.help, !lastBackup && { color: theme.colors.danger }]}>
         {lastBackup ? `마지막 백업: ${lastBackup}` : '백업 기록 없음'}
       </Text>
+      {imageStats ? (
+        <Text style={styles.help}>
+          이미지 {formatNumber(imageStats.count)}개 · {formatBytes(imageStats.bytes)}
+        </Text>
+      ) : null}
       <View style={styles.buttonGroup}>
         <Pressable style={styles.button} onPress={() => void runBackup()} disabled={backupBusy}>
           {backupBusy ? <ActivityIndicator color={theme.colors.onPrimary} /> : <Text style={styles.buttonText}>백업 파일 저장</Text>}
@@ -148,6 +165,11 @@ export default function SettingsScreen() {
           <Text style={[styles.buttonText, styles.buttonSecondaryText]}>백업에서 복원</Text>
         </Pressable>
       </View>
+      {progress ? (
+        <Text style={styles.result}>
+          {formatNumber(progress.done)} / {formatNumber(progress.total)}
+        </Text>
+      ) : null}
       {backupResult ? <Text style={styles.result}>{backupResult}</Text> : null}
 
       <Text style={styles.section}>카드 문자 자동 추가</Text>

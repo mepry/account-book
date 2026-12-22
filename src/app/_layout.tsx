@@ -1,28 +1,38 @@
 /**
- * 루트 레이아웃: 앱 DB(SQLiteProvider) 초기화 + 테마 + 스택(탭, 설정, 검색, 할 일).
+ * 루트 레이아웃: 앱 DB(SQLiteProvider) 초기화 + 테마 + 제스처 루트 + 스택(탭, 설정, 검색, 할 일, 이미지 상세).
  */
 import { Stack } from 'expo-router';
 import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { cleanOrphanFiles } from '../db/attachments';
 import { wrapExpoDb } from '../db/expoAdapter';
 import { initSchema } from '../db/schema';
 import { useSmsAutoImport } from '../hooks/useSmsAutoImport';
+import { expoAttachmentStore } from '../lib/attachmentFiles';
+import { log } from '../lib/logger';
 import { ThemeProvider, useTheme } from '../lib/theme';
 
 /**
- * DB가 처음 열릴 때 스키마를 만든다.
+ * DB가 처음 열릴 때 스키마를 만들고, DB에 없는 첨부 파일을 정리한다 (정리는 기다리지 않음).
  */
 async function onInit(db: SQLiteDatabase): Promise<void> {
-  await initSchema(wrapExpoDb(db));
+  const wrapped = wrapExpoDb(db);
+  await initSchema(wrapped);
+  cleanOrphanFiles(wrapped, expoAttachmentStore)
+    .then((n) => n > 0 && log.info(`[attachments] 고아 파일 ${n}개 삭제`))
+    .catch((e) => log.error('고아 파일 정리 실패', e));
 }
 
 export default function RootLayout() {
   return (
-    <SQLiteProvider databaseName="accountbook.db" onInit={onInit}>
-      <ThemeProvider>
-        <ThemedStack />
-      </ThemeProvider>
-    </SQLiteProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SQLiteProvider databaseName="accountbook.db" onInit={onInit}>
+        <ThemeProvider>
+          <ThemedStack />
+        </ThemeProvider>
+      </SQLiteProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -48,6 +58,7 @@ function ThemedStack() {
         <Stack.Screen name="search" options={{ title: '검색' }} />
         <Stack.Screen name="todo-search" options={{ title: '할 일 검색' }} />
         <Stack.Screen name="todos" options={{ title: '할 일' }} />
+        <Stack.Screen name="attachment/[id]" options={{ title: '이미지' }} />
       </Stack>
     </>
   );

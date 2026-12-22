@@ -2,14 +2,15 @@
  * 연말정산 입력 창: 급여 카테고리(여러 개), 총급여 직접 입력, 소득공제 항목, 연금저축·IRP,
  * 기타 세액공제 항목(기부 등), 기납부세액. 저장하면 그 해 값으로 남는다.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { getPayslipYearTotals, type PayslipYearTotals } from '../db/payslips';
 import type { Category } from '../db/queries';
 import { saveSalaryCategoryIds, saveTaxSettings, type YearEndTaxSettings } from '../db/yearEndTax';
 import { useDb } from '../hooks/useDb';
 import { bumpDataVersion } from '../lib/dataVersion';
 import { log } from '../lib/logger';
-import { formatNumber, parseAmount } from '../lib/money';
+import { formatNumber, formatWon, parseAmount } from '../lib/money';
 import type { AmountItem } from '../lib/yearEndTax';
 import { type Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
@@ -65,6 +66,18 @@ function Dialog({ year, settings, salaryCategoryIds, categories, onClose }: Prop
   const [irp, setIrp] = useState(toText(settings.irp));
   const [taxCredits, setTaxCredits] = useState<ItemDraft[]>(settings.taxCredits.map((i) => ({ name: i.name, amount: toText(i.amount) })));
   const [prepaid, setPrepaid] = useState(toText(settings.prepaidTax));
+  /** 그해 월급명세서 합계 (없으면 null) */
+  const [payslips, setPayslips] = useState<PayslipYearTotals | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    getPayslipYearTotals(db, year)
+      .then((t) => alive && setPayslips(t.count ? t : null))
+      .catch((e) => log.error('명세서 연 합계 조회 실패', e));
+    return () => {
+      alive = false;
+    };
+  }, [db, year]);
 
   const byId = new Map(categories.map((c) => [c.id, c]));
   const catLabel = (c: Category): string => {
@@ -121,6 +134,12 @@ function Dialog({ year, settings, salaryCategoryIds, categories, onClose }: Prop
               })}
             </View>
             <AmountField label="총급여 직접 입력" value={salaryText} onChange={setSalaryText} />
+            {payslips ? (
+              <FillButton
+                text={`명세서 ${payslips.count}개월 과세 합계 ${formatWon(payslips.taxable)}`}
+                onPress={() => setSalaryText(toText(payslips.taxable))}
+              />
+            ) : null}
 
             <Text style={styles.section}>소득공제</Text>
             <ItemList items={incomeDeductions} onChange={setIncomeDeductions} namePlaceholder="예) 인적공제" />
@@ -132,6 +151,12 @@ function Dialog({ year, settings, salaryCategoryIds, categories, onClose }: Prop
 
             <Text style={styles.section}>기납부세액</Text>
             <AmountField label="소득세 + 지방소득세" value={prepaid} onChange={setPrepaid} />
+            {payslips ? (
+              <FillButton
+                text={`명세서 ${payslips.count}개월 ${formatWon(payslips.prepaidTax)}`}
+                onPress={() => setPrepaid(toText(payslips.prepaidTax))}
+              />
+            ) : null}
           </ScrollView>
           <View style={styles.buttons}>
             <View style={{ flex: 1 }} />
@@ -145,6 +170,19 @@ function Dialog({ year, settings, salaryCategoryIds, categories, onClose }: Prop
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/**
+ * 월급명세서 합계로 칸을 채우는 버튼.
+ * @param text 버튼 글자 (명세서 개월 수·금액)
+ */
+function FillButton({ text, onPress }: { text: string; onPress: () => void }) {
+  const styles = useStyles(makeStyles);
+  return (
+    <Pressable style={styles.fill} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.fillText}>↓ {text}</Text>
+    </Pressable>
   );
 }
 
@@ -221,6 +259,8 @@ function ItemList({
 
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
+    fill: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: t.radius, backgroundColor: t.colors.surface },
+    fillText: { fontSize: 13, color: t.colors.saturday },
     backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 16 },
     dialog: { flexShrink: 1, backgroundColor: t.colors.bg, borderRadius: t.radius + 4, paddingVertical: 16 },
     title: { fontSize: 18, fontWeight: '700', color: t.colors.text, paddingHorizontal: 18, marginBottom: 6 },

@@ -5,6 +5,7 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CategoryItem } from '../db/queries';
+import { clipLabel, useAttachmentCounts } from '../hooks/useAttachmentCounts';
 import { formatNumber, formatWon } from '../lib/money';
 import { titleWithDetail } from '../lib/stats';
 import { type Theme } from '../theme';
@@ -31,6 +32,7 @@ export function TransactionListSheet({ visible, title, sub, items, onClose, onPr
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const total = (items ?? []).reduce((s, it) => s + it.amount, 0);
+  const clips = useAttachmentCounts(visible && items ? items.map((it) => it.id) : []);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -60,6 +62,7 @@ export function TransactionListSheet({ visible, title, sub, items, onClose, onPr
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowName} numberOfLines={2}>
                   {titleWithDetail(it.title || '(내역 없음)', it.detail)}
+                  {clipLabel(clips.get(it.id))}
                 </Text>
                 <Text style={styles.rowSub} numberOfLines={1}>
                   {[

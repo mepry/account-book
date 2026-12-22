@@ -23,6 +23,11 @@ export const BACKUP_TABLES = [
   'sms_imports',
   'todos',
   'schedules',
+  'attachments',
+  'attachment_tags',
+  'attachment_links',
+  'payslips',
+  'payslip_items',
 ] as const;
 
 /** 이 앱 백업으로 보려면 꼭 있어야 하는 표 */
@@ -70,12 +75,12 @@ export async function isAppBackup(source: SqlDb): Promise<boolean> {
 }
 
 /**
- * 백업 파일 이름. 예) 가계부백업_20261106_2130.db
+ * 백업 파일 이름. 예) 가계부백업_20261106_2130.zip
  * @param now 기준 시각
  */
 export function backupFileName(now: Date): string {
   const p = (n: number): string => String(n).padStart(2, '0');
-  return `가계부백업_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}.db`;
+  return `가계부백업_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}.zip`;
 }
 
 /**
@@ -94,7 +99,11 @@ export function formatBackupTime(now: Date): string {
  * @param target 앱 DB
  */
 export async function restoreFromDb(source: SqlDb, target: SqlDb): Promise<RestoreSummary> {
-  if (!(await isAppBackup(source))) throw new Error('이 가계부 앱의 백업 파일이 아닙니다');
+  if (!(await isAppBackup(source))) {
+    const names = await tableNames(source);
+    const missing = REQUIRED_TABLES.filter((t) => !names.has(t));
+    throw new Error(`이 가계부 앱의 백업 파일이 아닙니다 (표 ${names.size}개, 없는 표: ${missing.join(', ')})`);
+  }
   const sourceTables = await tableNames(source);
 
   // 먼저 백업 내용을 모두 읽어 둔다 (쓰기 트랜잭션 중에 다른 DB를 오래 읽지 않도록)

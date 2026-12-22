@@ -4,7 +4,7 @@
  */
 import type { SqlDb } from './adapter';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS categories (
@@ -142,6 +142,68 @@ CREATE TABLE IF NOT EXISTS sms_imports (
   transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
   received_at TEXT NOT NULL
 );
+
+-- 보관함 이미지. 파일은 앱 전용 폴더 attachments/{file_name}, 썸네일은 thumbs/{thumb_name}
+CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL DEFAULT 'etc' CHECK (kind IN ('payslip', 'receipt', 'ticket', 'etc')),
+  file_name TEXT NOT NULL,
+  thumb_name TEXT NOT NULL,
+  original_name TEXT,
+  mime TEXT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  size_bytes INTEGER,
+  sha256 TEXT UNIQUE,
+  title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  doc_date TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_doc_date ON attachments(doc_date);
+
+CREATE TABLE IF NOT EXISTS attachment_tags (
+  attachment_id INTEGER NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (attachment_id, tag_id)
+);
+
+-- 이미지 ↔ 거래(target_id = 거래 id, 할부면 총액 행) / 날짜(target_id = YYYY-MM-DD)
+CREATE TABLE IF NOT EXISTS attachment_links (
+  attachment_id INTEGER NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL CHECK (target_type IN ('transaction', 'date')),
+  target_id TEXT NOT NULL,
+  PRIMARY KEY (attachment_id, target_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_attachment_links_target ON attachment_links(target_type, target_id);
+
+-- 월급명세서 (이미지 없이도 저장 가능)
+CREATE TABLE IF NOT EXISTS payslips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  attachment_id INTEGER UNIQUE REFERENCES attachments(id) ON DELETE SET NULL,
+  ym TEXT NOT NULL,
+  pay_date TEXT,
+  gross INTEGER NOT NULL,
+  deduction_total INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  income_tax INTEGER NOT NULL DEFAULT 0,
+  local_tax INTEGER NOT NULL DEFAULT 0,
+  nontaxable INTEGER NOT NULL DEFAULT 0,
+  income_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+  memo TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_payslips_ym ON payslips(ym);
+
+CREATE TABLE IF NOT EXISTS payslip_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payslip_id INTEGER NOT NULL REFERENCES payslips(id) ON DELETE CASCADE,
+  side TEXT NOT NULL CHECK (side IN ('pay', 'deduct')),
+  name TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  taxable INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_payslip_items_payslip ON payslip_items(payslip_id);
 
 CREATE VIEW IF NOT EXISTS v_ledger AS
   SELECT * FROM transactions WHERE kind != 'installment_parent';

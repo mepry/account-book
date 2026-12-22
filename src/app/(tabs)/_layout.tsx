@@ -1,5 +1,5 @@
 /**
- * 하단 탭: 가계부(다시 누를 때마다 지출 → 수입 → 일정) / 계획 / 통계.
+ * 하단 탭: 가계부(다시 누를 때마다 지출 → 수입 → 일정) / 관리(예산·보관함) / 통계.
  */
 import { Tabs } from 'expo-router';
 import { Text, type ColorValue } from 'react-native';
@@ -34,7 +34,7 @@ export default function TabLayout() {
           tabBarIcon: icon(schedule ? SCHEDULE_ICON : LEDGER_MODE_ICON[mode]),
         }}
       />
-      <Tabs.Screen name="budget" options={{ title: '계획', tabBarIcon: icon('₩') }} />
+      <Tabs.Screen name="budget" options={{ title: '관리', tabBarIcon: icon('₩') }} />
       <Tabs.Screen name="stats" options={{ title: '통계', tabBarIcon: icon('◔') }} />
     </Tabs>
   );

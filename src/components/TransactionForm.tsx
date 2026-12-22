@@ -36,6 +36,7 @@ import {
   type SuggestedCategory,
   type TxType,
 } from '../db/queries';
+import { getAttachmentsFor, setTransactionAttachments, type Attachment } from '../db/attachments';
 import { useDb } from '../hooks/useDb';
 import { bumpDataVersion } from '../lib/dataVersion';
 import { today as todayFn } from '../lib/date';
@@ -44,6 +45,7 @@ import { formatNumber, parseAmount } from '../lib/money';
 import { type Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
 import { AmountKeypad } from './AmountKeypad';
+import { AttachmentField } from './AttachmentField';
 import { CategoryTreePicker } from './CategoryTreePicker';
 import { DatePickerModal, OptionPicker, openTimePicker, type Option } from './Pickers';
 
@@ -109,6 +111,8 @@ export function TransactionForm({ type, target, onClose }: Props) {
   const [title, setTitle] = useState('');
   const [detail, setDetail] = useState('');
   const [memo, setMemo] = useState('');
+  /** 붙인 이미지 (저장할 때 연결한다) */
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [benefitRows, setBenefitRows] = useState<BenefitRow[]>([]);
   const [benefitPickerKey, setBenefitPickerKey] = useState<number | null>(null);
   const [newBenefitKey, setNewBenefitKey] = useState<number | null>(null);
@@ -157,6 +161,7 @@ export function TransactionForm({ type, target, onClose }: Props) {
         setTitle('');
         setDetail('');
         setMemo('');
+        setAttachments([]);
         setBenefitRows([]);
         setMajorId(null);
         setMinorId(null);
@@ -165,8 +170,12 @@ export function TransactionForm({ type, target, onClose }: Props) {
         setTags([]);
         return;
       }
-      const tx = await getTransactionForEdit(db, target.id);
+      const [tx, atts] = await Promise.all([
+        getTransactionForEdit(db, target.id),
+        getAttachmentsFor(db, { type: 'transaction', id: target.id }),
+      ]);
       if (!alive || !tx) return;
+      setAttachments(atts);
       // 숨긴(삭제한) 결제수단을 쓴 거래여도 이름이 보이도록 같이 불러온다
       if (tx.paymentMethodId !== null && !pays.some((p) => p.id === tx.paymentMethodId)) {
         const withHidden = await getPaymentMethods(db, tx.paymentMethodId);
@@ -333,7 +342,7 @@ export function TransactionForm({ type, target, onClose }: Props) {
     }
     const pending = tagInput.trim() ? [...tags, tagInput.replace(/^#/, '').trim()] : tags;
     try {
-      await saveTransaction(
+      const savedId = await saveTransaction(
         db,
         {
           type,
@@ -353,6 +362,7 @@ export function TransactionForm({ type, target, onClose }: Props) {
         },
         editId,
       );
+      await setTransactionAttachments(db, savedId, attachments.map((a) => a.id));
       bumpDataVersion();
       onClose();
     } catch (e) {
@@ -539,6 +549,9 @@ export function TransactionForm({ type, target, onClose }: Props) {
             ) : null}
             <Row label="메모">
               <TextInput style={[styles.input, { minHeight: 48 }]} value={memo} multiline onChangeText={setMemo} />
+            </Row>
+            <Row label="첨부">
+              <AttachmentField items={attachments} onChange={setAttachments} docDate={date} />
             </Row>
           </ScrollView>
           <View style={styles.buttons}>

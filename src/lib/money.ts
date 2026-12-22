@@ -27,3 +27,11 @@ export function parseAmount(text: string): number {
   const digits = text.replace(/[^0-9]/g, '');
   return digits ? parseInt(digits, 10) : 0;
 }
+
+/**
+ * 차트 축용 짧은 금액. 예) 3746590 → "375만", 9000 → "9,000"
+ * @param v 금액
+ */
+export function shortWon(v: number): string {
+  return v >= 10000 ? `${formatNumber(Math.round(v / 10000))}만` : formatNumber(v);
+}

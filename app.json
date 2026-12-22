@@ -29,6 +29,14 @@
       "expo-status-bar",
       "@react-native-community/datetimepicker",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "보관함에 저장할 사진을 고릅니다.",
+          "cameraPermission": "보관함에 저장할 사진을 찍습니다.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

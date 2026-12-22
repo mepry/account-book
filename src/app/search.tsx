@@ -11,6 +11,7 @@ import { CategoryTreePicker } from '../components/CategoryTreePicker';
 import { DatePickerModal, OptionPicker, type Option } from '../components/Pickers';
 import { TransactionForm, type FormTarget } from '../components/TransactionForm';
 import { getCategories, searchTransactions, type Category, type SearchItem, type TxType } from '../db/queries';
+import { clipLabel, useAttachmentCounts } from '../hooks/useAttachmentCounts';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useDb } from '../hooks/useDb';
 import { useDataVersion } from '../lib/dataVersion';
@@ -141,6 +142,7 @@ export default function SearchScreen() {
   };
 
   const items = result.items;
+  const clips = useAttachmentCounts(items.map((i) => i.id));
   const total = items.reduce((s, i) => s + i.amount, 0);
 
   return (
@@ -230,6 +232,7 @@ export default function SearchScreen() {
               <Text style={styles.title} numberOfLines={1}>
                 {item.title || '(내역 없음)'}
                 {item.detail ? <Text style={styles.sub}> · {item.detail}</Text> : null}
+                <Text style={styles.sub}>{clipLabel(clips.get(item.id))}</Text>
               </Text>
               {item.category ? <Text style={styles.sub}>{item.category}</Text> : null}
               {item.tags ? (

@@ -651,6 +651,11 @@ export async function deleteTransaction(db: SqlDb, id: number): Promise<void> {
     );
     if (!row) return;
     await db.run('DELETE FROM transaction_benefits WHERE transaction_id = ?', [row.root]);
+    // 첨부 이미지는 보관함에 남기고 연결만 끊는다
+    await db.run(
+      "DELETE FROM attachment_links WHERE target_type = 'transaction' AND target_id IN (SELECT CAST(id AS TEXT) FROM transactions WHERE id = ? OR parent_id = ?)",
+      [row.root, row.root],
+    );
     await db.run(
       'DELETE FROM transaction_tags WHERE transaction_id IN (SELECT id FROM transactions WHERE id = ? OR parent_id = ?)',
       [row.root, row.root],

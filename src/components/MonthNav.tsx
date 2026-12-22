@@ -1,5 +1,5 @@
 /**
- * 달 이동 줄: ← YYYY년 M월 → (계획 탭 예산·할 일 목록 공용).
+ * 달 이동 줄: ← YYYY년 M월 → (관리 탭 예산·할 일 목록 공용).
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type Theme } from '../theme';

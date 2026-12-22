@@ -7,18 +7,33 @@
  * 일정 모드에서는 거래 목록·추가 버튼 대신 children(시간 칸)과 그날 지출·수입 합계 한 줄을 보여준다.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  getAttachmentCounts,
+  getAttachmentsFor,
+  getDayAttachments,
+  linkAttachment,
+  setLinkedAttachments,
+  type Attachment,
+} from '../db/attachments';
 import type { LedgerItem } from '../db/queries';
 import type { Todo } from '../db/todos';
+import { useDb } from '../hooks/useDb';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import { bumpDataVersion, useDataVersion } from '../lib/dataVersion';
+import { log } from '../lib/logger';
 import { formatDayHeader } from '../lib/date';
 import type { LedgerMode } from '../lib/ledgerMode';
 import { addMarks, joinMarks, MAX_MARKS, parseMarks, toggleMark } from '../lib/dayMarks';
 import { joinColors, MAX_COLORS, parseColors, toggleColor } from '../lib/dayColors';
 import { formatWon } from '../lib/money';
 import { DAY_COLOR_KEYS, DAY_COLORS, type Theme } from '../theme';
+import { AttachmentAddModal } from './AttachmentAddModal';
+import { AttachmentPickerModal } from './AttachmentPickerModal';
+import { AttachmentStrip } from './AttachmentStrip';
 import { DayColorFill } from './DayColorFill';
 import { useStyles, useTheme } from '../lib/theme';
 
@@ -127,6 +142,36 @@ export function DaySheet({
   const customMarks = marks.filter((e) => !PRESET_EMOJIS.includes(e));
   const colorList = parseColors(color);
   const colorsFull = colorList.length >= MAX_COLORS;
+  const db = useDb();
+  const version = useDataVersion();
+  /** 그날 첨부와 내역별 첨부 수 (어느 날짜 것인지 같이 들고 있어 이전 날짜 것이 잠깐 보이지 않게 한다) */
+  const [attData, setAttData] = useState<{ date: string; items: Attachment[]; counts: Map<number, number> } | null>(null);
+  const [attAdding, setAttAdding] = useState(false);
+  /** 보관함에서 고르기: 지금 날짜에 직접 연결된 첨부 id */
+  const [attPicking, setAttPicking] = useState<{ date: string; ids: number[] } | null>(null);
+  const itemIds = items.map((i) => i.id).join(',');
+
+  // 그날 첨부(날짜 연결 + 그날 거래 연결)와 내역별 첨부 수
+  useEffect(() => {
+    if (!date || isSchedule) return;
+    let alive = true;
+    const ids = itemIds ? itemIds.split(',').map(Number) : [];
+    Promise.all([getDayAttachments(db, date, mode), getAttachmentCounts(db, ids)])
+      .then(([list, counts]) => alive && setAttData({ date, items: list, counts }))
+      .catch((e) => log.error('그날 첨부 조회 실패', e));
+    return () => {
+      alive = false;
+    };
+  }, [db, date, mode, isSchedule, itemIds, version]);
+  const dayAtts = attData && attData.date === date ? attData : null;
+
+  /** 보관함에서 고르기 창을 연다 (날짜에 직접 연결된 것이 선택된 채로) */
+  const openAttPicker = (): void => {
+    if (!date) return;
+    getAttachmentsFor(db, { type: 'date', date })
+      .then((list) => setAttPicking({ date, ids: list.map((a) => a.id) }))
+      .catch((e) => log.error('날짜 첨부 조회 실패', e));
+  };
 
   /** 입력 중인 메모·휴일 이름을 바뀐 것만 저장하고 입력 상태를 비운다. */
   const flushMemo = (): void => {
@@ -238,12 +283,12 @@ export function DaySheet({
                 color={theme.colors.subText}
               />
             </Pressable>
+            {isSchedule ? null : (
+              <Pressable style={styles.markButton} hitSlop={8} onPress={() => setAttAdding(true)} accessibilityLabel="날짜에 이미지 첨부">
+                <Ionicons name="attach" size={22} color={theme.colors.subText} />
+              </Pressable>
+            )}
           </View>
-          {isSchedule ? null : (
-            <Text style={[styles.total, { color: mode === 'expense' ? theme.colors.expense : theme.colors.income }]}>
-              {loading ? '' : formatWon(total)}
-            </Text>
-          )}
         </View>
         {openKind === 'emoji' ? (
           <View style={styles.palette}>
@@ -359,6 +404,19 @@ export function DaySheet({
             </ScrollView>
           </View>
         ) : null}
+        {dayAtts && dayAtts.items.length > 0 ? (
+          <View style={styles.attachments}>
+            <AttachmentStrip
+              items={dayAtts.items}
+              onPress={(a) =>
+                leave(() => {
+                  onClose();
+                  router.push({ pathname: '/attachment/[id]', params: { id: String(a.id) } });
+                })
+              }
+            />
+          </View>
+        ) : null}
         {todos.length > 0 && !isSchedule ? (
           <View style={styles.todoBox}>
             <ScrollView
@@ -403,6 +461,11 @@ export function DaySheet({
                   <Text style={styles.itemTitle} numberOfLines={1}>
                     {item.title}
                     {item.detail ? <Text style={styles.detail}> · {item.detail}</Text> : null}
+                    {dayAtts?.counts.get(item.id) ? (
+                      <Text style={styles.detail}>
+                        {'  '}📎{(dayAtts.counts.get(item.id) ?? 0) > 1 ? dayAtts.counts.get(item.id) : ''}
+                      </Text>
+                    ) : null}
                     {item.kind === 'installment_part' ? (
                       <Text style={styles.badge}>
                         {'  '}할부 {item.installment_seq}/{item.installment_months}
@@ -431,12 +494,47 @@ export function DaySheet({
             )}
           />
         )}
+        {/* 합계: 목록이 길어도 늘 보이게 "+ 이 날짜에 추가" 바로 위에 고정 */}
+        {!isSchedule && items.length > 0 && !loading ? (
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>합계</Text>
+            <Text style={[styles.total, { color: mode === 'expense' ? theme.colors.expense : theme.colors.income }]}>
+              {formatWon(total)}
+            </Text>
+          </View>
+        ) : null}
         {date && !isSchedule ? (
           <Pressable style={styles.addButton} onPress={() => leave(() => onAdd(date))}>
             <Text style={styles.addText}>+ 이 날짜에 추가</Text>
           </Pressable>
         ) : null}
       </View>
+      {date ? (
+        <AttachmentAddModal
+          visible={attAdding}
+          onClose={() => setAttAdding(false)}
+          docDate={date}
+          onAdded={(ids) => {
+            Promise.all(ids.map((id) => linkAttachment(db, id, { type: 'date', date })))
+              .then(bumpDataVersion)
+              .catch((e) => log.error('날짜 첨부 연결 실패', e));
+          }}
+          onPickArchive={openAttPicker}
+        />
+      ) : null}
+      <AttachmentPickerModal
+        visible={attPicking !== null}
+        initial={attPicking?.ids ?? []}
+        onClose={() => setAttPicking(null)}
+        onConfirm={(ids) => {
+          const target = attPicking;
+          setAttPicking(null);
+          if (!target) return;
+          setLinkedAttachments(db, { type: 'date', date: target.date }, ids)
+            .then(bumpDataVersion)
+            .catch((e) => log.error('날짜 첨부 연결 실패', e));
+        }}
+      />
     </Modal>
   );
 }
@@ -556,6 +654,16 @@ const makeStyles = (t: Theme) =>
     paletteButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: t.radius, backgroundColor: t.colors.surface },
     paletteButtonText: { fontSize: 14, color: t.colors.text },
     title: { fontSize: 18, fontWeight: '700', color: t.colors.text },
+    totalRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderColor: t.colors.text,
+    },
+    totalLabel: { fontSize: 15, fontWeight: '700', color: t.colors.text },
     total: { fontSize: 18, fontWeight: '700' },
     empty: { textAlign: 'center', color: t.colors.subText, padding: 24 },
     emptyBox: { height: 66 },
@@ -569,6 +677,7 @@ const makeStyles = (t: Theme) =>
     },
     itemTitle: { fontSize: 16, color: t.colors.text },
     detail: { color: t.colors.subText },
+    attachments: { paddingHorizontal: 16, paddingVertical: 6 },
     badge: { fontSize: 12, color: t.colors.saturday },
     meta: { fontSize: 12, color: t.colors.subText, marginTop: 2 },
     tags: { fontSize: 12, color: t.colors.saturday, marginTop: 2 },

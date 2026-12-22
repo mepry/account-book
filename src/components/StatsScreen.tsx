@@ -37,7 +37,7 @@ import { useDb } from '../hooks/useDb';
 import { useDataVersion } from '../lib/dataVersion';
 import { lastDayOfMonth, parseYmd, today as todayFn, ymd } from '../lib/date';
 import { log } from '../lib/logger';
-import { formatNumber, formatWon } from '../lib/money';
+import { formatWon, shortWon } from '../lib/money';
 import { average, median, rankMonthCategories } from '../lib/stats';
 import type { Theme } from '../theme';
 import { useStyles, useTheme } from '../lib/theme';
@@ -97,9 +97,6 @@ const RANK_LABELS = ['1위', '2위', '3위', 'etc'];
 
 /** 소수점 없이 반올림한 퍼센트 */
 const pct = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 100) : 0);
-
-/** 큰 금액을 축 라벨용으로 줄인다. 예) 1250000 → 125만 */
-const shortWon = (v: number): string => (v >= 10000 ? `${formatNumber(Math.round(v / 10000))}만` : formatNumber(v));
 
 /** 지출/수입 세그먼트 */
 const TYPE_OPTIONS = [

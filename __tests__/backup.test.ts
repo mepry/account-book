@@ -71,7 +71,7 @@ async function makeBackup(): Promise<{ backupPath: string; parentId: number }> {
 }
 
 test('백업 파일 이름', () => {
-  expect(backupFileName(new Date(2026, 10, 6, 9, 5))).toBe('가계부백업_20261106_0905.db');
+  expect(backupFileName(new Date(2026, 10, 6, 9, 5))).toBe('가계부백업_20261106_0905.zip');
 });
 
 test('백업 → 다른 DB에 복원하면 내역·할부·태그·이모지·설정이 그대로', async () => {
